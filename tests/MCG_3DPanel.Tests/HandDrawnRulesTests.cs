@@ -61,6 +61,11 @@ namespace MCG_3DPanel.Tests
         public void NotReplaceable_OtherLines(string type, string layer)
             => Assert.False(R(new PvExisting { Type = type, Layer = layer, InModelSpace = true }));
 
+        // Vai trò block theo nội dung (spec 2026-11-20 block-roles): bản chèn của block vai trò TÊN BẤT KỲ là phần tool vẽ lại.
+        [Fact] public void RoleBlock_AnyName_Replaceable() =>
+            Assert.True(HandDrawnRules.IsReplaceable(new PvExisting { Type = "BlockRef", BlockName = "TP", InModelSpace = true }, "CAS-1", Known, Plate, new[] { "TP", "LH" }));
+        [Fact] public void RoleBlocksGiven_OldNameNotReplaceable() =>
+            Assert.False(HandDrawnRules.IsReplaceable(new PvExisting { Type = "BlockRef", BlockName = "CAS-1_Top Plate", InModelSpace = true }, "CAS-1", Known, Plate, new[] { "TP" }));
         [Fact] public void OtherPanelsBlocks_False() => Assert.False(R(new PvExisting { Type = "BlockRef", BlockName = "7D-16P_X-X", InModelSpace = true }));
 
         [Fact] public void LashingPlanInsideAssy_False()

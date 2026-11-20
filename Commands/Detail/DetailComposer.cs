@@ -196,9 +196,17 @@ namespace MCG_3DPanel.Commands.Detail
             string panel = Services.Classify.PanelNames.Panel(assyName);
             // Lashing Hole bỏ (kỹ sư 2026-11-18): lỗ lashing không dựng 3D ⇒ không vẽ vào detail.
             // Lỗ khoét Top Plate lấy từ 3D (TopPlateOutline), không từ block 2D.
-            var skip = new HashSet<string>(StringComparer.Ordinal) { panel + "_Top Plate", panel + "_Lashing Hole" };
-            // _Structure: nét kết cấu lấy từ 3D, chỉ chép block ký hiệu bên trong (vd 4111818_7D_CNR72 — mẫu tay DET.4, dump 2026-11-19)
-            string structure = panel + "_Structure";
+            // Block vai trò theo dữ liệu đã lưu, không theo tên (spec 2026-11-20 block-roles); bản vẽ cũ ⇒ quy ước tên cũ.
+            var roles = MCG_3DPanel.Commands.RoleLocator.Read(tr, assyRef.BlockTableRecord, panel);
+            var tree = MCG_3DPanel.Commands.RoleLocator.Walk(tr, assyRef.BlockTableRecord);
+            var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { panel + "_Top Plate", panel + "_Lashing Hole" };
+            if (!string.IsNullOrEmpty(roles.TopPlate)) skip.Add(roles.TopPlate);
+            if (!string.IsNullOrEmpty(roles.LashingHole)) skip.Add(roles.LashingHole);
+            // Structure: nét kết cấu lấy từ 3D, chỉ chép block ký hiệu bên trong (vd 4111818_7D_CNR72 — mẫu tay DET.4, dump 2026-11-19)
+            string structure = roles.Structure ?? panel + "_Structure";
+            // Block trung gian chứa các block vai trò (tên bất kỳ): đi xuyên qua như block "<panel>_…" (không chép nguyên khối).
+            var containers = MCG_3DPanel.Commands.RoleLocator.Containers(tree, roles);
+            containers.Add(structure);
             var withAttributes = new List<string>();   // phụ kiện có thuộc tính: bản chép mất giá trị ⇒ báo
             Entity boundary = Boundary(region);
             try
@@ -226,10 +234,10 @@ namespace MCG_3DPanel.Commands.Detail
                     {
                         string n = Name(tr, br);
                         if (skip.Contains(n)) continue;
-                        if (n.StartsWith(panel + "_", StringComparison.Ordinal))
+                        if (n.StartsWith(panel + "_", StringComparison.Ordinal) || containers.Contains(n))
                         {
                             var child = (BlockTableRecord)tr.GetObject(br.BlockTableRecord, OpenMode.ForRead);
-                            Walk(child, xf * br.BlockTransform, n, depth + 1, symbolsOnly || n == structure);
+                            Walk(child, xf * br.BlockTransform, n, depth + 1, symbolsOnly || string.Equals(n, structure, StringComparison.OrdinalIgnoreCase));
                             continue;
                         }
                         var at = br.Position.TransformBy(xf);

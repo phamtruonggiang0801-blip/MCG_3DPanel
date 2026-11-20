@@ -38,9 +38,12 @@ namespace MCG_3DPanel.Services.PlanView
 
         /// <param name="known">Khoảng kích thước tool sẽ vẽ, toạ độ tờ: (hướng đo, đầu, cuối) chiếu lên hướng đo.</param>
         /// <param name="plate">Bao Top Plate của mặt bằng trên tờ (kích thước bao dài/rộng).</param>
+        /// <param name="roleBlocks">Tên block vai trò Top Plate / Lashing Hole (spec 2026-11-20 block-roles) — bản chèn của chúng trong Model
+        /// Space là mặt bằng lỗ lashing; null ⇒ quy ước tên cũ.</param>
         public static bool IsReplaceable(PvExisting e, string panel, IReadOnlyList<(double Rotation, double Lo, double Hi)> known,
-            (double MinX, double MinY, double MaxX, double MaxY) plate)
+            (double MinX, double MinY, double MaxX, double MaxY) plate, IReadOnlyCollection<string> roleBlocks = null)
         {
+            roleBlocks = roleBlocks ?? new[] { panel + "_Top Plate", panel + "_Lashing Hole" };
             if (e.HasOwnMark || e.HasDetailMark || !e.InModelSpace) return false;
             switch (e.Type)
             {
@@ -77,7 +80,7 @@ namespace MCG_3DPanel.Services.PlanView
                     string n = e.BlockName ?? "";
                     if (Array.IndexOf(SymbolBlocks, n) >= 0) return true;
                     return n == panel + "_X-X" || n == panel + "_Y-Y" || n == "T." + panel + "_X-X" || n == "T." + panel + "_Y-Y"
-                           || n == panel + "_Top Plate" || n == panel + "_Lashing Hole";
+                           || System.Linq.Enumerable.Contains(roleBlocks, n);
             }
             return false;
         }

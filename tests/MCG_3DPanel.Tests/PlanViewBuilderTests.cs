@@ -106,6 +106,19 @@ namespace MCG_3DPanel.Tests
             Assert.Equal(at0.Single(x => x.Block == "M.D1").X, at1.Single(x => x.Block == "M.D1").X, 2);   // hình tấm không dời
         }
 
+        /// <summary>Spec 2026-11-20 block-roles: mặt bằng lỗ lashing chèn lại block VAI TRÒ theo tên thật của nó, không ghép "&lt;panel&gt;_Top Plate".</summary>
+        [Fact] public void LashingPlan_UsesRoleBlockNames()
+        {
+            var i = new PlanViewInput { Panel = "7D-17P", TopPlate = (-359.06, -12891.26, 15939.84, 500.84), PlateThickness = 6, HasLashingHoleBlock = true,
+                                        TopPlateBlockName = "TP", LashingHoleBlockName = "LH" };
+            var s = new SheetContext { Scale = 50, FrameX = 0, FrameY = 0, PlanMinX = 4660.7, PlanMinY = 9585.4, PlanMaxX = 20959.6, PlanMaxY = 22977.5,
+                                       AssyTransform = new[] { 1.0, 0, 0, 1, 5019.76, 22476.66 } };
+            var ins = SheetItemRules.LashingPlan(i, s);
+            Assert.Contains(ins, x => x.Block == "TP");
+            Assert.Contains(ins, x => x.Block == "LH");
+            Assert.DoesNotContain(ins, x => x.Block == "7D-17P_Top Plate");
+        }
+
         [Fact] public void NoLashingBlock_NoLashingPlan()
         {
             var i = Panel7D17P(); i.HasLashingHoleBlock = false;

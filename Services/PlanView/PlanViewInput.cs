@@ -95,6 +95,12 @@ namespace MCG_3DPanel.Services.PlanView
         /// <summary>Điểm chèn của &lt;panel&gt;_Top Plate trong _Assy (hệ block 2D). (0,0) khi điểm chèn _Assy trùng Top Plate; khác khi
         /// người dùng dời insertion point của _Assy (kỹ sư 2026-11-20) — chèn lại Top Plate phải cộng điểm này.</summary>
         public (double X, double Y) TopPlateBlockAt { get; set; }
+
+        private string _topBlock, _lashBlock;
+        /// <summary>Tên định nghĩa block vai trò Top Plate (spec 2026-11-20 block-roles); chưa gán ⇒ quy ước cũ "&lt;panel&gt;_Top Plate".</summary>
+        public string TopPlateBlockName { get => _topBlock ?? Panel + "_Top Plate"; set => _topBlock = value; }
+        /// <summary>Tên định nghĩa block vai trò Lashing Hole; chưa gán ⇒ "&lt;panel&gt;_Lashing Hole".</summary>
+        public string LashingHoleBlockName { get => _lashBlock ?? Panel + "_Lashing Hole"; set => _lashBlock = value; }
         /// <summary>Block COG trong &lt;panel&gt;_Top Plate (tâm + bán kính vòng tròn, hệ block); null = không có.</summary>
         public (double X, double Y, double R)? Cog { get; set; }
     }
