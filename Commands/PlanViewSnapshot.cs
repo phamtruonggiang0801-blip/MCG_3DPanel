@@ -27,7 +27,7 @@ namespace MCG_3DPanel.Commands
             string panelBlock = build.PanelBlockName ?? "";
             var input = new PlanViewInput
             {
-                Panel = panelBlock.EndsWith("_Assy", StringComparison.Ordinal) ? panelBlock.Substring(0, panelBlock.Length - 5) : panelBlock,
+                Panel = Services.Classify.PanelNames.Panel(panelBlock),
                 Position = (int)build.Position,
                 PlateThickness = build.Input?.TopPlateThickness ?? 6,
             };

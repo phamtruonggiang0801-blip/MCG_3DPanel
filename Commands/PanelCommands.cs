@@ -245,12 +245,14 @@ namespace MCG_3DPanel.Commands
 
                 BuildResult build;
                 bool built = false;   // lỗi giữa chừng ⇒ finally dọn cache của database này trước khi giải phóng (review 2026-11-20)
+                Services.Classify.RoleSet roles = null;
                 try
                 {
                     HostApplicationServices.WorkingDatabase = db;   // entity mới lấy mặc định (layer, kiểu chữ…) từ đây
                     using (active?.LockDocument())
                     {
                         build = BuildOne(db, src2D, input, position, sourceFile, out ClassificationResult cls);
+                        roles = cls.Roles;
                         Say($"\n{LOG_PREFIX} {tag} {cls.PanelBlockName}: {build.SolidCount} solid ({cls.Summary()}). Block: {build.BlockName}\n");
                         if (build.Solids.Count > 0)
                         {
@@ -269,6 +271,7 @@ namespace MCG_3DPanel.Commands
                     HostApplicationServices.WorkingDatabase = prevWorking;
                     if (!built) ReleaseCaches(db);
                 }
+                if (build.Kept) Write2DRoles(job.RefId, roles);   // vai trò lên block panel ở bản 2D (spec 2026-11-20 block-roles)
                 try { if (build.Kept) beforeRelease?.Invoke(build); }   // việc cần part / solid (vd đếm chỉnh sửa không khớp) — trước khi xoá
                 finally { ReleaseCaches(db); }
 
@@ -279,6 +282,45 @@ namespace MCG_3DPanel.Commands
             }
         }
 
+
+        /// <summary>Ghi vai trò block (MCG3D_ROLES) lên định nghĩa block <paramref name="btr"/> — chỉ khi khác bản đã lưu (không làm bẩn bản vẽ
+        /// vô cớ). Không ném.</summary>
+        internal static string WriteRoles(Database db, ObjectId btr, Services.Classify.RoleSet roles)
+        {
+            if (roles == null || btr.IsNull) return null;
+            try
+            {
+                string json = Services.Classify.RoleSet.ToJson(roles);
+                using (Transaction tr = db.TransactionManager.StartTransaction())
+                {
+                    if (CorrectionXRecord.Read(tr, btr, CorrectionXRecord.RolesKey) != json)
+                        CorrectionXRecord.Write(tr, btr, CorrectionXRecord.RolesKey, json);
+                    tr.Commit();
+                }
+                return null;
+            }
+            catch (System.Exception ex) { return $"The block roles could not be saved in the drawing ({ex.Message})."; }
+        }
+
+        /// <summary>Ghi vai trò lên block panel ở BẢN VẼ 2D nguồn (khoá document đó) — phương án A spec 2026-11-20 block-roles. Không ném.</summary>
+        private static void Write2DRoles(ObjectId refId2D, Services.Classify.RoleSet roles)
+        {
+            try
+            {
+                Document src = null;
+                foreach (Document d in Application.DocumentManager) if (d.Database == refId2D.Database) { src = d; break; }
+                if (src == null) return;
+                ObjectId btr;
+                using (src.LockDocument())
+                {
+                    using (Transaction tr = src.Database.TransactionManager.StartOpenCloseTransaction())
+                        btr = ((BlockReference)tr.GetObject(refId2D, OpenMode.ForRead)).BlockTableRecord;
+                    string err = WriteRoles(src.Database, btr, roles);
+                    if (err != null) Say($"\n{LOG_PREFIX} {err}\n");
+                }
+            }
+            catch (System.Exception ex) { Say($"\n{LOG_PREFIX} The block roles could not be saved in the 2D drawing: {ex.Message}\n"); }
+        }
 
         /// <summary>Bỏ cache correction / tên của database phụ sắp giải phóng (khoá theo con trỏ — database sau có thể dùng lại con trỏ).</summary>
         private static void ReleaseCaches(Database db)
@@ -799,6 +841,8 @@ namespace MCG_3DPanel.Commands
             build.Position = position;
             build.SourcePath = sourcePath ?? "";
             WritePanelMeta(db, build);   // SAU khi có Input/Position/SourceRefId — dữ liệu mở-lại-file cần đủ
+            WriteRoles(db, btr2D, cls.Roles);   // vai trò block lên bản sao block 2D trong file 3D (Plan View / Detail đọc lại)
+            if (cls.RolesNote != null) build.Warnings.Add(cls.RolesNote);
             build.BuildSeconds = sw.Elapsed.TotalSeconds;
             return build;
         }

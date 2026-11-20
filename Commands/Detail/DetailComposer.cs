@@ -193,7 +193,7 @@ namespace MCG_3DPanel.Commands.Detail
         {
             var res = new List<Entity>();
             string assyName = Name(tr, assyRef);
-            string panel = assyName.EndsWith("_Assy", StringComparison.Ordinal) ? assyName.Substring(0, assyName.Length - 5) : assyName;
+            string panel = Services.Classify.PanelNames.Panel(assyName);
             // Lashing Hole bỏ (kỹ sư 2026-11-18): lỗ lashing không dựng 3D ⇒ không vẽ vào detail.
             // Lỗ khoét Top Plate lấy từ 3D (TopPlateOutline), không từ block 2D.
             var skip = new HashSet<string>(StringComparer.Ordinal) { panel + "_Top Plate", panel + "_Lashing Hole" };
