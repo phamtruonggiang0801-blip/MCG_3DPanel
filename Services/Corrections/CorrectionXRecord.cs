@@ -14,6 +14,7 @@ namespace MCG_3DPanel.Services.Corrections
     {
         public const string CorrectionsKey = "MCG3D_CORRECTIONS";   // trên BTR 2D nguồn
         public const string NamesKey = "MCG3D_NAMES";               // trên BTR 2D nguồn — tên người dùng (tab Naming)
+        public const string RolesKey = "MCG3D_ROLES";               // trên BTR panel (bản 2D + bản sao trong file 3D) — vai trò block (spec 2026-11-20 block-roles)
         public const string PendingKey = "MCG3D_PENDING";           // trên BTR _Assy trong BẢN VẼ 2D — sửa chờ Update (PendingEdits)
         public const string PanelKey = "MCG3D_PANEL";              // trên BTR 3D — dữ liệu panel để mở lại file vẫn điền được tab
         private const int CHUNK = 250;

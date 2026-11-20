@@ -29,6 +29,7 @@ namespace MCG_3DPanel.Services
             var result = new ClassificationResult { Corrections = corrections };
             Database db = blockRefId.Database;
 
+            RoleSet roles = null;
             using (Transaction tr = db.TransactionManager.StartTransaction())
             {
                 // openErased vô hại: mọi đường gọi đều đưa reference còn sống (RebuildOne qua SourceStillExists, PanelSession kiểm IsErased, Build vừa mở file).
@@ -40,9 +41,17 @@ namespace MCG_3DPanel.Services
                 PartCollector.Collect(tr, topRef, topRef.BlockTransform, all);
                 Debug.WriteLine($"{LOG_PREFIX} Thu {all.Count} closed polyline.");
 
-                // 1b. Lọc về ĐÚNG panel: chỉ giữ part thuộc 2 block con (chứa Top Plate + chứa Web chính).
-                //     Part ở block con KHÁC (dù đúng Layer/Color) là của đối tượng khác → bỏ.
-                FilterToPanelBlocks(all);
+                // 1b. Vai trò block (spec 2026-11-20 block-roles): đọc MCG3D_ROLES của block panel, còn khớp thì dùng, không thì tự chọn
+                //     theo nội dung — block vai trò ở TẦNG BẤT KỲ (Top Plate / Structure có thể cùng nằm trong 1 block trung gian).
+                var saved = RoleSet.FromJson(Corrections.CorrectionXRecord.Read(tr, topRef.BlockTableRecord, Corrections.CorrectionXRecord.RolesKey));
+                result.Roles = BlockRoles.Resolve(saved, all.Select(ToRolePart), out string rolesNote);
+                result.RolesNote = rolesNote;
+                if (rolesNote != null) result.Notes.Add(rolesNote);
+                roles = result.Roles;
+
+                // 1c. Lọc về ĐÚNG panel: chỉ giữ part thuộc block Top Plate / Structure (ở tầng bất kỳ).
+                //     Part ở block KHÁC (dù đúng Layer/Color) là của đối tượng khác → bỏ.
+                FilterToPanelBlocks(all, roles);
                 Debug.WriteLine($"{LOG_PREFIX} Sau lọc block panel: {all.Count} part.");
 
                 // Định tuyến theo LAYER (+ màu cho AM_3). AM_0 HOÃN lại để tách tấm/cutout trước web.
@@ -111,7 +120,7 @@ namespace MCG_3DPanel.Services
                     top = deckOnAm0;
                 }
 
-                ObjectId topKey = top != null ? OwnerBlock(top) : ObjectId.Null;
+                bool InTop(PanelPart x) => BlockRoles.In(x.Owners, roles.TopPlate);   // cùng block vai trò Top Plate (tầng bất kỳ)
                 var faceplates = result.OfType(PartType.FacePlate).ToList();
                 var longWebs = am0.Where(p => p.MemberLength > ClassifyUtil.WEB_MIN_LEN).ToList();
 
@@ -120,7 +129,7 @@ namespace MCG_3DPanel.Services
                     foreach (var p in topCands)
                     {
                         if (ReferenceEquals(p, top)) continue;
-                        if (OwnerBlock(p) == topKey && ClassifyUtil.StrictlyInside(p, top, ClassifyUtil.EDGE_TOL))
+                        if (InTop(p) && ClassifyUtil.StrictlyInside(p, top, ClassifyUtil.EDGE_TOL))
                         { p.Type = PartType.CutOut; result.Parts.Add(p); }
                     }
 
@@ -131,7 +140,7 @@ namespace MCG_3DPanel.Services
                 // do). Xét cắt bởi HP + MỌI member AM_0 TRỪ lỗ khoét (Web/tier/Bracket/ClosedPlate — còn
                 // Unknown ở bước này nên chỉ dùng hình học; loại lỗ khoét = cùng block Top Plate + nằm hẳn
                 // trong biên, đúng điều kiện CutOut ở vòng am0). Không member nào cắt ngang → giữ nguyên.
-                var fbCrossers = am0.Where(p => !(top != null && OwnerBlock(p) == topKey
+                var fbCrossers = am0.Where(p => !(top != null && InTop(p)
                         && ClassifyUtil.StrictlyInside(p, top, ClassifyUtil.EDGE_TOL))).ToList();
                 fbParts = FlatBarSplitter.Split(fbParts, hpParts, fbCrossers);
                 result.Parts.AddRange(fbParts);
@@ -152,7 +161,7 @@ namespace MCG_3DPanel.Services
                 // thật) nên rủi ro đó không còn.)
                 foreach (var p in am0)
                 {
-                    if (top != null && OwnerBlock(p) == topKey && ClassifyUtil.StrictlyInside(p, top, ClassifyUtil.EDGE_TOL))
+                    if (top != null && InTop(p) && ClassifyUtil.StrictlyInside(p, top, ClassifyUtil.EDGE_TOL))
                     { p.Type = PartType.CutOut; result.Parts.Add(p); continue; }
 
                     if (PlateDetector.IsBackingPlate(p, faceplates, longWebs))
@@ -246,35 +255,22 @@ namespace MCG_3DPanel.Services
         }
 
         /// <summary>
-        /// Giữ lại đúng part của panel: gom theo BLOCK CON cấp 1 (<c>IdPath[1]</c>), chỉ giữ 2 block —
-        /// block chứa TOP PLATE (polyline layer 0 diện tích lớn nhất) và block chứa WEB CHÍNH
-        /// (tổng chiều dài member AM_0 lớn nhất). Part ở block con khác bị loại (là đối tượng khác).
-        /// Không xác định được Top Plate ⇒ giữ nguyên (an toàn).
+        /// Giữ lại đúng part của panel: chỉ part thuộc block vai trò TOP PLATE hoặc STRUCTURE (ở tầng bất kỳ — spec 2026-11-20
+        /// block-roles). Part ở block khác bị loại (là đối tượng khác). Không xác định được Top Plate ⇒ giữ nguyên (an toàn).
         /// </summary>
-        private static void FilterToPanelBlocks(List<PanelPart> all)
+        private static void FilterToPanelBlocks(List<PanelPart> all, RoleSet roles)
         {
-            if (all.Count == 0) return;
-
-            var top = all.Where(p => p.Layer == ClassifyUtil.LAYER_TOPPLATE)
-                         .OrderByDescending(p => p.Area).FirstOrDefault();
-            if (top == null) return;
-
-            ObjectId topKey = OwnerBlock(top);
-            ObjectId webKey = all.Where(p => p.Layer == ClassifyUtil.LAYER_WEB)
-                                 .GroupBy(OwnerBlock)
-                                 .OrderByDescending(g => g.Sum(p => p.MemberLength))
-                                 .Select(g => g.Key)
-                                 .DefaultIfEmpty(topKey)
-                                 .First();
-
-            var keep = new HashSet<ObjectId> { topKey, webKey };
-            all.RemoveAll(p => !keep.Contains(OwnerBlock(p)));
+            if (all.Count == 0 || string.IsNullOrEmpty(roles?.TopPlate)) return;
+            all.RemoveAll(p => !BlockRoles.In(p.Owners, roles.TopPlate) && !BlockRoles.In(p.Owners, roles.Structure));
         }
 
-        /// <summary>Block con cấp 1 chứa part = <c>IdPath[1]</c> (phần tử 0 là block ngoài cùng được pick).
-        /// Part nằm trực tiếp trong block ngoài cùng (không qua block con) ⇒ ObjectId.Null.</summary>
-        private static ObjectId OwnerBlock(PanelPart p)
-            => (p.IdPath != null && p.IdPath.Length >= 3) ? p.IdPath[1] : ObjectId.Null;
+        /// <summary>Part ⇒ dữ liệu chọn vai trò (chuỗi block chứa, layer, kích thước).</summary>
+        internal static RolePart ToRolePart(PanelPart p) => new RolePart
+        {
+            Owners = p.Owners ?? new List<string>(), Layer = p.Layer, Area = p.Area,
+            Length = p.Layer == ClassifyUtil.LAYER_WEB ? p.MemberLength : 0, Circle = p.IsCircle,
+            MinX = p.Bounds.MinPoint.X, MinY = p.Bounds.MinPoint.Y, MaxX = p.Bounds.MaxPoint.X, MaxY = p.Bounds.MaxPoint.Y,
+        };
 
         /// <summary>Polyline AM_0 phủ ~toàn bộ panel (bbox ≥ 75% mỗi chiều so union bbox mọi part) và
         /// ĐẶC (area ≥ 40% bbox của chính nó — loại khung/đường bao rỗng). = tấm boong 701-series vẽ nhầm

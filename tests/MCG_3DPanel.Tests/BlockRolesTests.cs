@@ -96,3 +96,47 @@ public class BlockRolesTests
     [Fact] public void PanelName_StripsAssy() => Assert.Equal("7D-16P", PanelNames.Panel("7D-16P_Assy"));
     [Fact] public void PanelName_Other_Unchanged() => Assert.Equal("CAS-0062242", PanelNames.Panel("CAS-0062242"));
 }
+
+public class BlockRolesLiftTests
+{
+    static RolePart P(string layer, double area, double len, bool circle, params string[] chain) => new RolePart
+    { Owners = chain.ToList(), Layer = layer, Area = area, Length = len, Circle = circle, MaxX = 16300, MaxY = 13400 };
+
+    // Bản vẽ cũ: lỗ khoét trong block lồng bên trong _Top Plate vẫn thuộc vùng boong (như luật block cấp 1 cũ).
+    [Fact]
+    public void FlatWithNestedHoles_LiftsToLevel1()
+    {
+        var parts = new List<RolePart>
+        {
+            P("0", 2e8, 0, false, "PANEL", "P_Top Plate", "P_Plate"),
+            P("0", 1e4, 0, false, "PANEL", "P_Top Plate", "P_Hole cut out"),
+            P("Mechanical-AM_0", 5e4, 5000, false, "PANEL", "P_Structure"),
+        };
+        var r = BlockRoles.AutoPick(parts);
+        Assert.Equal("P_Top Plate", r.TopPlate);
+        Assert.Equal("P_Structure", r.Structure);
+    }
+
+    // Block trung gian: Assy → W → {TP, ST} — dừng dưới W (W chứa cả 2 vai trò).
+    [Fact]
+    public void Wrapper_StopsBelowCommonParent()
+    {
+        var parts = new List<RolePart>
+        {
+            P("0", 2e8, 0, false, "PANEL", "W", "TP"),
+            P("Mechanical-AM_0", 5e4, 5000, false, "PANEL", "W", "ST"),
+            P("Mechanical-AM_0", 5e4, 5000, false, "PANEL", "W", "ST", "CNR"),
+        };
+        var r = BlockRoles.AutoPick(parts);
+        Assert.Equal("TP", r.TopPlate);
+        Assert.Equal("ST", r.Structure);
+        Assert.False(BlockRoles.In(parts[1].Owners, r.TopPlate));   // web KHÔNG thuộc vùng boong ⇒ không thành lỗ khoét
+    }
+
+    [Fact]
+    public void Candidates_IncludeLiftedBlock()
+    {
+        var parts = new List<RolePart> { P("0", 2e8, 0, false, "PANEL", "P_Top Plate", "P_Plate"), P("Mechanical-AM_0", 5e4, 5000, false, "PANEL", "P_Structure") };
+        Assert.Contains(BlockRoles.Candidates(Role.TopPlate, parts), c => c.Block == "P_Top Plate");
+    }
+}
