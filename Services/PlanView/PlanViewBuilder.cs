@@ -21,7 +21,7 @@ namespace MCG_3DPanel.Services.PlanView
                 PlanViewModel m;
                 using (PlanViewLayout.Use(p)) m = BuildWith(input, s);
                 m.Layout = p.Name;
-                m.Overflow = Overflow(m, s);
+                (m.Overflow, m.OverflowSide) = OverflowAt(m, s);
                 if (best == null || m.Overflow < best.Overflow - 1e-6) best = m;
                 if (best.Overflow <= 0) break;
             }
@@ -29,21 +29,25 @@ namespace MCG_3DPanel.Services.PlanView
         }
 
         /// <summary>Phần nội dung lọt ra ngoài khung trong (mm giấy, lớn nhất trên 4 cạnh); ≤ 0 = nằm trọn trong khung.</summary>
-        public static double Overflow(PlanViewModel m, SheetContext s)
+        public static double Overflow(PlanViewModel m, SheetContext s) => OverflowAt(m, s).Mm;
+
+        /// <summary>Như <see cref="Overflow"/>, kèm cạnh tràn nhiều nhất ("left" / "right" / "bottom" / "top") để cảnh báo nói rõ dời
+        /// về phía nào (kỹ sư 2026-11-23: giữ kích thước theo tờ tay, tự dời).</summary>
+        public static (double Mm, string Side) OverflowAt(PlanViewModel m, SheetContext s)
         {
             int sc = s.Scale;
             double tx = s.AssyTransform[4], ty = s.AssyTransform[5];
             var pts = new List<(double X, double Y)>();
             void P(PvSpace sp, double x, double y) => pts.Add(sp == PvSpace.Block ? (x + tx, y + ty) : (x, y));
-            const double TextPad = 5;   // mm giấy: chữ kích thước nằm ngoài đường kích thước
             foreach (var d in m.Dims.Concat(m.Sections.SelectMany(x => x.Dims)))
             {
                 P(d.Space, d.X1, d.Y1); P(d.Space, d.X2, d.Y2);
                 if (d.Kind == "Diametric") continue;
                 bool h = Math.Abs(Math.Sin(d.Rotation)) < 0.01;
-                if (h) { P(d.Space, d.X1, d.LineY + TextPad * sc); P(d.Space, d.X1, d.LineY - TextPad * sc); }
-                else { P(d.Space, d.LineX + TextPad * sc, d.Y1); P(d.Space, d.LineX - TextPad * sc, d.Y1); }
-                if (d.TextX.HasValue) P(d.Space, d.TextX.Value, d.TextY.Value);
+                if (h) P(d.Space, d.X1, d.LineY); else P(d.Space, d.LineX, d.Y1);
+                // Hộp chữ thật, đúng phía (trước 2026-11-23: ±5 mm hai phía + chỉ điểm đặt chữ đã dời ⇒ báo 8 mm khi lấn 12.4 mm).
+                if (DimTextLayout.TextBox(d, sc) is (double bx0, double by0, double bx1, double by1)) { P(d.Space, bx0, by0); P(d.Space, bx1, by1); }
+                else if (d.TextX.HasValue) P(d.Space, d.TextX.Value, d.TextY.Value);
             }
             foreach (var t in m.Texts)
             {
@@ -61,9 +65,15 @@ namespace MCG_3DPanel.Services.PlanView
             foreach (var l in m.Lines) { P(l.Space, l.X1, l.Y1); P(l.Space, l.X2, l.Y2); }
             foreach (var pl in m.Polylines) foreach (var q in pl.Points) P(pl.Space, q.X, q.Y);
             foreach (var ld in m.Leaders) foreach (var q in ld.Points) P(ld.Space, q.X, q.Y);
-            if (pts.Count == 0) return 0;
+            if (pts.Count == 0) return (0, null);
             double x0 = s.FrameX + BorderX0 * sc, y0 = s.FrameY + BorderY0 * sc, x1 = s.FrameX + BorderX1 * sc, y1 = s.FrameY + BorderY1 * sc;
-            return new[] { x0 - pts.Min(p => p.X), pts.Max(p => p.X) - x1, y0 - pts.Min(p => p.Y), pts.Max(p => p.Y) - y1 }.Max() / sc;
+            var sides = new[]
+            {
+                (Mm: (x0 - pts.Min(p => p.X)) / sc, Side: "left"), (Mm: (pts.Max(p => p.X) - x1) / sc, Side: "right"),
+                (Mm: (y0 - pts.Min(p => p.Y)) / sc, Side: "bottom"), (Mm: (pts.Max(p => p.Y) - y1) / sc, Side: "top"),
+            };
+            var worst = sides.OrderByDescending(x => x.Mm).First();
+            return (worst.Mm, worst.Mm > 0 ? worst.Side : null);
         }
 
         internal static PlanViewModel BuildWith(PlanViewInput input, SheetContext s)

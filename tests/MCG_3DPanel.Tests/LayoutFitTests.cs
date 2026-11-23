@@ -34,14 +34,19 @@ namespace MCG_3DPanel.Tests
             return (i, s);
         }
 
-        [Fact] public void Panel7D17P_StandardOverflows_CompactFits()
+        /// <summary>Bộ Gọn tràn ít hơn hẳn bộ Chuẩn nên được chọn. Không đòi tràn ≤ 0: ước lượng đúng từ 2026-11-23 (chữ đã dời nằm
+        /// 2.5 mm phía "trên" landing) thấy chữ chật đầu chuỗi girder Y-Y lấn ~0.6 mm — tờ thật cũng lấn; kỹ sư chọn giữ kích thước theo
+        /// tờ tay và chỉ cảnh báo để tự dời.</summary>
+        [Fact] public void Panel7D17P_StandardOverflows_CompactChosen()
         {
             var (i, s) = Panel7D17P();
+            double standard;
             using (PlanViewLayout.Use(LayoutProfile.Standard))
-                Assert.True(PlanViewBuilder.Overflow(PlanViewBuilder.BuildWith(i, s), s) > 10);   // bộ Chuẩn tràn khung (tờ thật: Y-Y ở x 4.4)
+                standard = PlanViewBuilder.Overflow(PlanViewBuilder.BuildWith(i, s), s);
+            Assert.True(standard > 10);   // bộ Chuẩn tràn khung (tờ thật: Y-Y ở x 4.4)
             var m = PlanViewBuilder.Build(i, s);
             Assert.Equal(LayoutProfile.Compact.Name, m.Layout);
-            Assert.True(m.Overflow <= 0, $"còn tràn {m.Overflow:0.0} mm");
+            Assert.True(m.Overflow < 1, $"bộ Gọn tràn {m.Overflow:0.00} mm phía {m.OverflowSide}");
             var y = m.Sections.Single(x => x.BlockName.EndsWith("_Y-Y_MCG"));
             Assert.Equal((5019.76 - 359.06) / 50 - 45.4, y.X / 50, 1);                       // tờ tay: Y-Y cách tấm 45.3
             Assert.All(m.Sections.SelectMany(x => x.Dims), d => Assert.True(Math.Min(d.LineX, d.X1) / 50 > PlanViewBuilder.BorderX0));
@@ -54,7 +59,7 @@ namespace MCG_3DPanel.Tests
             i.Members.Add(M(3, "Web", 0, -10000, 15940, -10000, 374)); i.Members.Add(M(4, "HP", 0, -5000, 15940, -5000, 120, "HP120x6"));
             var m = PlanViewBuilder.Build(i, PlanView7D17CTests.Sheet());
             Assert.Equal(LayoutProfile.Standard.Name, m.Layout);
-            Assert.True(m.Overflow <= 0, $"còn tràn {m.Overflow:0.0} mm");
+            Assert.True(m.Overflow <= 0, $"còn tràn {m.Overflow:0.00} mm phía {m.OverflowSide}");
         }
 
         [Fact] public void Overflow_MeasuresOutsideBorder()

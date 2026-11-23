@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace MCG_3DPanel.Services.PlanView
@@ -132,6 +133,18 @@ namespace MCG_3DPanel.Services.PlanView
         /// <summary>Bộ khoảng cách đã dùng (<see cref="LayoutProfile"/>) và phần lọt khỏi khung trong (mm giấy; ≤ 0 = trọn trong khung).</summary>
         public string Layout { get; set; }
         public double Overflow { get; set; }
+        /// <summary>Cạnh tràn nhiều nhất: "left" / "right" / "bottom" / "top"; null = không tràn.</summary>
+        public string OverflowSide { get; set; }
+
+        /// <summary>Cảnh báo tràn khung: tràn bao nhiêu, cạnh nào, dời bao nhiêu (làm tròn lên mm giấy, kèm đơn vị model) về phía nào.
+        /// Kỹ sư 2026-11-23: tool KHÔNG tự dời (giữ kích thước theo tờ tay), kỹ sư tự dời theo số này. Không tràn ⇒ "".</summary>
+        public static string OverflowWarning(double mm, string side, int scale)
+        {
+            if (mm <= 0 || side == null) return "";
+            string to = side == "left" ? "right" : side == "right" ? "left" : side == "bottom" ? "up" : "down";
+            double move = Math.Ceiling(mm);
+            return $" WARNING: content extends {mm:0.0} mm past the {side} edge of the drawing border — move the plan view {move:0} mm ({move * scale:0} in model) {to} by hand.";
+        }
 
         public void Require(string block)
         {
