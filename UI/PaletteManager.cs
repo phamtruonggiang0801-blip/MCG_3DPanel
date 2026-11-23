@@ -125,7 +125,7 @@ namespace MCG_3DPanel.UI
                 // Sự kiện document truyền Database của chính document đó (không lấy MdiActiveDocument: document đang đóng
                 // sẽ bị nạp lại vào cache sau Forget).
                 var db = eventDb ?? Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument?.Database;
-                if (db == null) { _input.ShowPanel(null); return; }   // đóng hết drawing: OnDocumentClosing đã dọn bảng
+                if (db == null) { _input.ShowPanel(null); _input.ShowRoles(null); return; }   // đóng hết drawing: OnDocumentClosing đã dọn bảng
                 var builds = MCG_3DPanel.Commands.PanelSession.For(db, out string message);
                 // Bản vẽ 2D (không có panel 3D): đọc nền file <panel>_3D*.dwg cạnh nó — sửa chờ Update (spec 2026-11-20 3d-controls-in-2d).
                 if (builds.Count == 0 && !MCG_3DPanel.Commands.Panel3DFile.HoldsSourceReference(db))
@@ -136,6 +136,8 @@ namespace MCG_3DPanel.UI
                 // Input TRƯỚC các tab: Naming đọc Position từ ô Input qua PositionProvider.
                 // Panel đọc nền từ file 3D (bản 2D) KHÔNG đưa vào tab Input: tab Input trên bản 2D giữ Build / Update như cũ.
                 _input.ShowPanel(System.Linq.Enumerable.FirstOrDefault(builds, b => b.Remote == null));
+                // Nhóm vai trò block (spec 2026-11-20 block-roles): chỉ trên bản vẽ 2D (không có panel 3D thật trong drawing này).
+                _input.ShowRoles(System.Linq.Enumerable.Any(builds, b => b.Remote == null) || MCG_3DPanel.Commands.Panel3DFile.HoldsSourceReference(db) ? null : FindDoc(db));
                 // Highlight dùng chung 1 trạng thái ⇒ tab ĐANG MỞ chạy SAU để vùng chọn của nó thắng.
                 if (_activeTab == "Naming") { _result.ShowFile(builds, message); _naming.ShowFile(builds, message); }
                 else { _naming.ShowFile(builds, message); _result.ShowFile(builds, message); }

@@ -29,6 +29,7 @@ namespace MCG_3DPanel.UI
             CmbHpSpec.ItemsSource = items;
             CmbHpSpec.SelectedItem = items.FirstOrDefault(i => i.Spec == "120*6") ?? items.FirstOrDefault();
             PanelCommands.Rebuilt += OnRebuilt;
+            PanelCommands.BuildFinished += () => RolesWaiting.Clear();   // Build xong ⇒ vai trò vừa đổi đã được dùng
         }
 
         /// <summary>1 cỡ HP trên dropdown: <see cref="Spec"/> = "120*6" (HP.csv), hiển thị "120 × 6".</summary>

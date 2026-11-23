@@ -1,0 +1,171 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using Autodesk.AutoCAD.ApplicationServices;
+using Autodesk.AutoCAD.DatabaseServices;
+using Autodesk.AutoCAD.Geometry;
+using MCG_3DPanel.Commands;
+using MCG_3DPanel.Services.Classify;
+using MCG_3DPanel.Services.Corrections;
+using AcadApp = Autodesk.AutoCAD.ApplicationServices.Application;
+
+namespace MCG_3DPanel.UI
+{
+    /// <summary>Nhóm "BLOCK ROLES" của tab Input (spec 2026-11-20 block-roles): 3 dropdown vai trò (lọc theo nội dung + tóm tắt), Pick trên
+    /// bản vẽ, rê chuột / chọn ⇒ block sáng; đổi ⇒ ghi MCG3D_ROLES lên block panel ở bản 2D, chờ Build. Không để lọt exception.</summary>
+    public partial class PanelInputView
+    {
+        /// <summary>Panel (con trỏ Database : handle định nghĩa) có vai trò vừa đổi, chưa Build lại.</summary>
+        private static readonly HashSet<string> RolesWaiting = new HashSet<string>();
+
+        private Document _roleDoc;
+        private ObjectId _rolePanelRef;
+        private List<RolePart> _roleParts = new List<RolePart>();
+        private RoleSet _roles;
+        private bool _loadingRoles;
+
+        private string RoleKey() => _rolePanelRef.IsNull ? "" : $"{_rolePanelRef.Database.UnmanagedObject.ToInt64():X}:{PanelBtr().Handle}";
+
+        private ObjectId PanelBtr()
+        {
+            using (Transaction tr = _roleDoc.Database.TransactionManager.StartOpenCloseTransaction())
+                return ((BlockReference)tr.GetObject(_rolePanelRef, OpenMode.ForRead)).BlockTableRecord;
+        }
+
+        /// <summary>Nạp nhóm vai trò cho bản vẽ 2D <paramref name="doc"/> (null / không có panel ⇒ ẩn).</summary>
+        public void ShowRoles(Document doc)
+        {
+            try
+            {
+                _roleDoc = null; _rolePanelRef = ObjectId.Null;
+                if (doc == null) { GrpRoles.Visibility = System.Windows.Visibility.Collapsed; return; }
+                RoleSet saved = null;
+                ObjectId found = ObjectId.Null;
+                using (Transaction tr = doc.Database.TransactionManager.StartOpenCloseTransaction())
+                {
+                    var ms = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(doc.Database), OpenMode.ForRead);
+                    foreach (ObjectId id in ms)
+                        if (tr.GetObject(id, OpenMode.ForRead) is BlockReference br && PanelBlocks.IsPanel(tr, br))
+                        {
+                            found = id;
+                            _roleParts = RoleScanner.Scan(tr, br);
+                            saved = RoleSet.FromJson(CorrectionXRecord.Read(tr, br.BlockTableRecord, CorrectionXRecord.RolesKey));
+                            break;
+                        }
+                }
+                if (found.IsNull) { GrpRoles.Visibility = System.Windows.Visibility.Collapsed; return; }
+                _roleDoc = doc;
+                _rolePanelRef = found;
+                _roles = BlockRoles.Resolve(saved, _roleParts, out string note);
+                _loadingRoles = true;
+                try
+                {
+                    Fill(CmbRoleTop, Role.TopPlate, _roles.TopPlate, false);
+                    Fill(CmbRoleStructure, Role.Structure, _roles.Structure, false);
+                    Fill(CmbRoleLashing, Role.LashingHole, _roles.LashingHole, true);
+                }
+                finally { _loadingRoles = false; }
+                ShowRolesNote(note);
+                GrpRoles.Visibility = System.Windows.Visibility.Visible;
+            }
+            catch (System.Exception ex)
+            {
+                GrpRoles.Visibility = System.Windows.Visibility.Collapsed;
+                SetStatus("The block roles could not be read: " + ex.Message, error: true);
+            }
+        }
+
+        private void Fill(ComboBox cmb, Role role, string current, bool allowNone)
+        {
+            var items = BlockRoles.Candidates(role, _roleParts);
+            if (!string.IsNullOrEmpty(current) && !items.Any(c => string.Equals(c.Block, current, StringComparison.OrdinalIgnoreCase)))
+                items.Insert(0, new RoleCandidate { Block = current, Summary = "current" });
+            if (allowNone) items.Add(new RoleCandidate { Block = null, Summary = "None" });
+            cmb.ItemsSource = items;
+            cmb.SelectedItem = items.FirstOrDefault(c => string.Equals(c.Block, current, StringComparison.OrdinalIgnoreCase))
+                               ?? (allowNone ? items.Last() : items.FirstOrDefault());
+        }
+
+        private void ShowRolesNote(string extra)
+        {
+            var parts = new List<string>();
+            if (extra != null) parts.Add(extra);
+            if (RolesWaiting.Contains(RoleKey())) parts.Add("Block roles changed — press Build 3D (Update) to rebuild with them.");
+            TxtRolesNote.Text = string.Join(" ", parts);
+            TxtRolesNote.Visibility = parts.Count > 0 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+        }
+
+        private void CmbRole_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loadingRoles || _roleDoc == null || !(sender is ComboBox cmb) || !(cmb.SelectedItem is RoleCandidate c)) return;
+            try
+            {
+                var next = new RoleSet { TopPlate = _roles.TopPlate, Structure = _roles.Structure, LashingHole = _roles.LashingHole };
+                switch (cmb.Tag as string)
+                {
+                    case "TopPlate": next.TopPlate = c.Block; break;
+                    case "Structure": next.Structure = c.Block; break;
+                    default: next.LashingHole = c.Block; break;
+                }
+                if (RoleSet.ToJson(next) == RoleSet.ToJson(_roles)) return;
+                if (string.Equals(next.TopPlate, next.Structure, StringComparison.OrdinalIgnoreCase))
+                {
+                    SetStatus("Top Plate and Structure must be different blocks.", error: true);
+                    ShowRoles(_roleDoc);   // trả dropdown về giá trị cũ
+                    return;
+                }
+                string err;
+                using (_roleDoc.LockDocument()) err = PanelCommands.WriteRoles(_roleDoc.Database, PanelBtr(), next);
+                if (err != null) { SetStatus(err, error: true); return; }
+                _roles = next;
+                RolesWaiting.Add(RoleKey());
+                ShowRolesNote(null);
+                Highlight(c.Block);
+                SetStatus("Block roles changed — press Build 3D to rebuild with them (save the drawing when asked).");
+            }
+            catch (System.Exception ex) { SetStatus("The block roles could not be changed: " + ex.Message, error: true); }
+        }
+
+        private void RoleItem_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if ((sender as ComboBoxItem)?.DataContext is RoleCandidate c) Highlight(c.Block);
+        }
+
+        /// <summary>Làm sáng mọi nét của block <paramref name="block"/> trong panel (không zoom). null ⇒ tắt.</summary>
+        private void Highlight(string block)
+        {
+            try
+            {
+                if (_roleDoc == null || AcadApp.DocumentManager.MdiActiveDocument != _roleDoc || string.IsNullOrEmpty(block)) { EntityHighlighter.Clear(); return; }
+                List<ObjectId[]> paths;
+                using (Transaction tr = _roleDoc.Database.TransactionManager.StartOpenCloseTransaction())
+                    paths = RoleScanner.PathsOf(tr, (BlockReference)tr.GetObject(_rolePanelRef, OpenMode.ForRead), block);
+                if (paths.Count == 0) { EntityHighlighter.Clear(); return; }
+                string err = EntityHighlighter.ShowMany(paths, new Extents3d(), zoom: false);
+                if (err != null) SetStatus(err, error: true);
+            }
+            catch (System.Exception ex) { SetStatus("Could not highlight the block: " + ex.Message, error: true); }
+        }
+
+        private void BtnRolePick_Click(object sender, RoutedEventArgs e)
+        {
+            if (_roleDoc == null || !((sender as FrameworkElement)?.Tag is string tag)) return;
+            try
+            {
+                Role role = tag == "TopPlate" ? Role.TopPlate : tag == "Structure" ? Role.Structure : Role.LashingHole;
+                string label = tag == "TopPlate" ? "Top Plate" : tag == "Structure" ? "Structure" : "Lashing Hole";
+                if (!string.IsNullOrEmpty(_roleDoc.CommandInProgress)) { SetStatus($"Finish or cancel the current command ({_roleDoc.CommandInProgress}) first.", error: true); return; }
+                var chain = RoleScanner.PickChain(_roleDoc, _rolePanelRef, label, out string err);
+                if (chain == null) { if (err != null) SetStatus(err, error: true); return; }
+                string block = BlockRoles.FromPick(chain, role, _roles, _roleParts);
+                if (block == null) { SetStatus($"That object is not in a block that can be the {label}.", error: true); return; }
+                var cmb = role == Role.TopPlate ? CmbRoleTop : role == Role.Structure ? CmbRoleStructure : CmbRoleLashing;
+                var item = (cmb.ItemsSource as IEnumerable<RoleCandidate>)?.FirstOrDefault(c => string.Equals(c.Block, block, StringComparison.OrdinalIgnoreCase));
+                if (item != null) cmb.SelectedItem = item;   // SelectionChanged ghi + đánh dấu chờ Build
+            }
+            catch (System.Exception ex) { SetStatus("Pick failed: " + ex.Message, error: true); }
+        }
+    }
+}

@@ -69,6 +69,51 @@
                                 ToolTip="Pick the panel block and build its 3D solid model"/>
                     </StackPanel>
                 </GroupBox>
+
+                <!-- Vai trò block theo nội dung, chọn lại được (spec 2026-11-20 block-roles). Chỉ hiện trên bản vẽ 2D có panel. -->
+                <GroupBox x:Name="GrpRoles" Header="BLOCK ROLES" Visibility="Collapsed" Margin="0,6,0,0">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource HelperTextStyle}"
+                                   Text="The blocks the tool uses for each part of the panel. If one is wrong, choose another, or click Pick and click an object of that block, then press Build 3D."/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" MinWidth="90"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Grid.Resources>
+                                <Style x:Key="RoleItemStyle" TargetType="ComboBoxItem">
+                                    <EventSetter Event="MouseEnter" Handler="RoleItem_MouseEnter"/>
+                                </Style>
+                            </Grid.Resources>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Top Plate" Style="{StaticResource ParamLabelStyle}"
+                                       ToolTip="The block holding the deck plate (largest closed polyline on layer 0) and its holes"/>
+                            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbRoleTop" Tag="TopPlate" ItemContainerStyle="{StaticResource RoleItemStyle}"
+                                      SelectionChanged="CmbRole_SelectionChanged"/>
+                            <Button Grid.Row="0" Grid.Column="2" Content="Pick" Tag="TopPlate" Style="{StaticResource ToolbarButtonStyle}" Click="BtnRolePick_Click"
+                                    ToolTip="Click an object of the Top Plate block in the drawing"/>
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Structure" Style="{StaticResource ParamLabelStyle}"
+                                       ToolTip="The block holding the webs, brackets and plates (layer Mechanical-AM_0)"/>
+                            <ComboBox Grid.Row="1" Grid.Column="1" x:Name="CmbRoleStructure" Tag="Structure" ItemContainerStyle="{StaticResource RoleItemStyle}"
+                                      SelectionChanged="CmbRole_SelectionChanged"/>
+                            <Button Grid.Row="1" Grid.Column="2" Content="Pick" Tag="Structure" Style="{StaticResource ToolbarButtonStyle}" Click="BtnRolePick_Click"
+                                    ToolTip="Click an object of the Structure block in the drawing"/>
+
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Lashing Hole" Style="{StaticResource ParamLabelStyle}"
+                                       ToolTip="The block holding the lashing hole circles (for the lashing hole plan). None = the panel has none."/>
+                            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbRoleLashing" Tag="LashingHole" ItemContainerStyle="{StaticResource RoleItemStyle}"
+                                      SelectionChanged="CmbRole_SelectionChanged"/>
+                            <Button Grid.Row="2" Grid.Column="2" Content="Pick" Tag="LashingHole" Style="{StaticResource ToolbarButtonStyle}" Click="BtnRolePick_Click"
+                                    ToolTip="Click an object of the Lashing Hole block in the drawing"/>
+                        </Grid>
+                        <TextBlock x:Name="TxtRolesNote" Style="{StaticResource HelperTextStyle}" Foreground="#FF9C5700" Visibility="Collapsed"/>
+                    </StackPanel>
+                </GroupBox>
             </StackPanel>
         </ScrollViewer>
 
