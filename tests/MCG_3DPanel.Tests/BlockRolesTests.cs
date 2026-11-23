@@ -140,3 +140,34 @@ public class BlockRolesLiftTests
         Assert.Contains(BlockRoles.Candidates(Role.TopPlate, parts), c => c.Block == "P_Top Plate");
     }
 }
+
+public class BlockRolesPickTests
+{
+    static RolePart P(string layer, double area, double len, params string[] chain) => new RolePart
+    { Owners = chain.ToList(), Layer = layer, Area = area, Length = len };
+
+    static readonly List<RolePart> Wrapped = new List<RolePart>
+    {
+        P("0", 2e8, 0, "PANEL", "W", "TP"),
+        P("Mechanical-AM_0", 5e4, 5000, "PANEL", "W", "ST"),
+        P("Mechanical-AM_0", 5e4, 900, "PANEL", "W", "ST", "CNR"),
+    };
+
+    // Bấm vào nét trong CNR (lồng trong ST) khi chọn Structure ⇒ ST (block cao nhất chưa chứa Top Plate), không phải CNR hay W.
+    [Fact]
+    public void Pick_DeepInStructure_LiftsToStructure()
+    {
+        var roles = BlockRoles.AutoPick(Wrapped);
+        Assert.Equal("ST", BlockRoles.FromPick(new[] { "PANEL", "W", "ST", "CNR" }, Role.Structure, roles, Wrapped));
+    }
+
+    [Fact]
+    public void Pick_NotACandidate_Null()
+    {
+        var roles = BlockRoles.AutoPick(Wrapped);
+        Assert.Null(BlockRoles.FromPick(new[] { "PANEL", "W", "TP" }, Role.Structure, roles, Wrapped));   // TP không có nét AM_0
+    }
+
+    [Fact]
+    public void Candidate_None_ToString() => Assert.Equal("None", new RoleCandidate { Block = null, Summary = "None" }.ToString());
+}

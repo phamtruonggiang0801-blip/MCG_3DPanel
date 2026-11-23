@@ -56,7 +56,7 @@ namespace MCG_3DPanel.Services.Classify
         public string Block { get; set; }
         public double Score { get; set; }
         public string Summary { get; set; }
-        public override string ToString() => Block + " — " + Summary;
+        public override string ToString() => Block == null ? Summary : Block + " — " + Summary;
     }
 
     /// <summary>Chọn vai trò block theo NỘI DUNG, không theo tên (spec 2026-11-20 block-roles):
@@ -159,6 +159,28 @@ namespace MCG_3DPanel.Services.Classify
                 }
             }
             return r.OrderByDescending(c => c.Score).ToList();
+        }
+
+        /// <summary>Nút Pick trên tab Input: người dùng bấm 1 nét có chuỗi block <paramref name="chain"/> (block panel → block chứa trực tiếp).
+        /// Trả block cao nhất trong chuỗi là ứng viên của <paramref name="role"/> mà chưa chứa vai trò kia (cùng luật nâng như tự chọn);
+        /// không có ⇒ null.</summary>
+        public static string FromPick(IReadOnlyList<string> chain, Role role, RoleSet current, IEnumerable<RolePart> parts)
+        {
+            if (chain == null || chain.Count == 0) return null;
+            var list = (parts ?? Enumerable.Empty<RolePart>()).ToList();
+            var cand = new HashSet<string>(Candidates(role, list).Select(c => c.Block), Cmp);
+            var avoidRoles = role == Role.TopPlate ? new[] { current?.Structure }
+                           : role == Role.Structure ? new[] { current?.TopPlate }
+                           : new[] { current?.TopPlate, current?.Structure };
+            var avoid = list.Where(p => avoidRoles.Any(r => In(p.Chain, r))).ToList();
+            string best = null;
+            for (int i = chain.Count - 1; i >= (chain.Count > 1 ? 1 : 0); i--)
+            {
+                string a = chain[i];
+                if (avoid.Any(p => In(p.Chain, a))) break;
+                if (cand.Contains(a)) best = a;
+            }
+            return best;
         }
 
         /// <summary>Part (chuỗi block chứa nó) thuộc vai trò <paramref name="role"/>.</summary>
