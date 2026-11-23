@@ -20,6 +20,13 @@ namespace MCG_3DPanel.Services
         // Cần để highlight entity LỒNG trong block qua FullSubentityPath (Id trần không chọn được).
         public ObjectId[] IdPath { get; set; }
 
+        /// <summary>Tên định nghĩa block từ block panel (phần tử 0) xuống tới block CHỨA TRỰC TIẾP part (phần tử cuối) — vai trò block ở
+        /// tầng bất kỳ (spec 2026-11-20 block-roles). Part thuộc vai trò X ⇔ tên block X có trong chuỗi.</summary>
+        public System.Collections.Generic.List<string> Owners { get; set; } = new System.Collections.Generic.List<string>();
+
+        /// <summary>Part dựng từ Circle (lỗ tròn) — đếm lỗ lashing khi chọn vai trò.</summary>
+        public bool IsCircle { get; set; }
+
         public PartType Type { get; set; }
 
         // Loại trước khi áp correction Kind (ClassificationService.ApplyTypeCorrections). null = part chưa qua bước đó.
@@ -93,6 +100,12 @@ namespace MCG_3DPanel.Services
         public string PanelBlockName { get; set; }
         public List<PanelPart> Parts { get; } = new List<PanelPart>();
         public PanelPart TopPlate { get; set; }
+
+        /// <summary>Vai trò block đã dùng (đọc MCG3D_ROLES hoặc tự chọn) — Build ghi lại lên block panel.</summary>
+        public MCG_3DPanel.Services.Classify.RoleSet Roles { get; set; }
+
+        /// <summary>Vai trò đã lưu không còn khớp ⇒ đã tự chọn lại (cũng nằm trong <see cref="Notes"/>); null nếu không.</summary>
+        public string RolesNote { get; set; }
 
         /// <summary>Ghi chú chẩn đoán khi phân loại (part bị bỏ vì phi lý, nhận nhập nhằng…) — surface
         /// lên cả classify report lẫn build report để kỹ sư thấy.</summary>

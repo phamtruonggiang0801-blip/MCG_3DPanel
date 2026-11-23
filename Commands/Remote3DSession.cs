@@ -365,7 +365,7 @@ namespace MCG_3DPanel.Commands
                 {
                     if (!(tr.GetObject(id, OpenMode.ForRead) is BlockReference br)) continue;
                     string n = PartCollector.GetName(tr, br);
-                    if (n == null || n.Length <= 5 || !n.EndsWith("_Assy", StringComparison.Ordinal)) continue;
+                    if (n == null || !PanelBlocks.IsPanel(tr, br)) continue;   // không cần đuôi _Assy (spec 2026-11-20 block-roles)
                     if (seen.Add(br.BlockTableRecord)) list.Add((id, br.BlockTableRecord));
                 }
             }

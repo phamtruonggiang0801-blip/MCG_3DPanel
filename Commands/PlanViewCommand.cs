@@ -131,7 +131,7 @@ namespace MCG_3DPanel.Commands
                 List<ObjectId> hand = null;
                 if (!PlanViewWriter.HasKeepMarker(db, btrH))
                 {
-                    hand = PlanViewWriter.FindHandDrawn(db, input.Panel, assyRef, sheet, model, btrH);
+                    hand = PlanViewWriter.FindHandDrawn(db, input.Panel, assyRef, sheet, model, btrH, new[] { input.TopPlateBlockName, input.LashingHoleBlockName });
                     if (hand.Count > 0)
                     {
                         choice = HandDrawnDialog.Ask(hand.Count, input.Panel);

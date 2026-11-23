@@ -55,9 +55,9 @@ namespace MCG_3DPanel.Services.PlanView
             var (md1, md2, mdY) = Md(input, s);
             return new List<PvInsert>
             {
-                new PvInsert { Space = PvSpace.Sheet, Block = input.Panel + "_Top Plate", X = x, Y = y, Scale = 1, ScaleIsAbsolute = true, Layer = "Mechanical-AM_0" },
+                new PvInsert { Space = PvSpace.Sheet, Block = input.TopPlateBlockName, X = x, Y = y, Scale = 1, ScaleIsAbsolute = true, Layer = "Mechanical-AM_0" },
                 // Lashing Hole lồng trong _Assy tại độ lệch riêng so với Top Plate (tờ 7D-17C: 3170.4, −10522.7; 17P: 0, 0).
-                new PvInsert { Space = PvSpace.Sheet, Block = input.Panel + "_Lashing Hole", X = x + input.LashingBlockOffset.X, Y = y + input.LashingBlockOffset.Y,
+                new PvInsert { Space = PvSpace.Sheet, Block = input.LashingHoleBlockName, X = x + input.LashingBlockOffset.X, Y = y + input.LashingBlockOffset.Y,
                                Scale = 1, ScaleIsAbsolute = true, Layer = "Mechanical-AM_0" },
                 new PvInsert { Space = PvSpace.Sheet, Block = "M.D1", X = md1, Y = mdY, Scale = 1, Layer = "Mechanical-AM_0" },
                 new PvInsert { Space = PvSpace.Sheet, Block = "M.D2", X = md2, Y = mdY, Scale = 1, Layer = "Mechanical-AM_0" },

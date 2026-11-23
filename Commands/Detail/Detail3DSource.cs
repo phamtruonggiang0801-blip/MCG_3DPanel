@@ -60,7 +60,7 @@ namespace MCG_3DPanel.Commands.Detail
                 var assy = (BlockReference)tr.GetObject(assyRefId, OpenMode.ForRead);
                 string name = PartCollector.GetName(tr, assy);
                 assyName = name;
-                panel = name.EndsWith("_Assy", StringComparison.Ordinal) ? name.Substring(0, name.Length - 5) : name;
+                panel = Services.Classify.PanelNames.Panel(name);
                 fingerprint = Detail3DMatch.Fingerprint(SourceFingerprintReader.Records(tr, assy.BlockTableRecord));
                 assyXform = assy.BlockTransform;
             }

@@ -96,7 +96,8 @@ namespace MCG_3DPanel.Commands
         }
 
         /// <summary>Phần vẽ tay trong khung tờ mà Replace sẽ xoá (HandDrawnRules). Bỏ qua chính reference _Assy và mọi thứ của tool.</summary>
-        public static List<ObjectId> FindHandDrawn(Database db, string panel, ObjectId assyRef, SheetContext s, PlanViewModel model, string btrHandle)
+        public static List<ObjectId> FindHandDrawn(Database db, string panel, ObjectId assyRef, SheetContext s, PlanViewModel model, string btrHandle,
+            IReadOnlyCollection<string> roleBlocks = null)
         {
             var known = KnownIntervals(model, s);
             var plate = (s.PlanMinX, s.PlanMinY, s.PlanMaxX, s.PlanMaxY);
@@ -112,7 +113,7 @@ namespace MCG_3DPanel.Commands
                     var e = Describe(tr, ent, btrHandle, out Point3d at);
                     if (e != null) e.HasDetailMark = HasDetailMark(ent);   // biên / nhãn / tiêu đề Detail: không đếm, không xoá
                     if (e == null || at.X < fx0 || at.X > fx1 || at.Y < fy0 || at.Y > fy1) continue;
-                    if (HandDrawnRules.IsReplaceable(e, panel, known, plate)) r.Add(id);
+                    if (HandDrawnRules.IsReplaceable(e, panel, known, plate, roleBlocks)) r.Add(id);
                 }
                 tr.Commit();
             }

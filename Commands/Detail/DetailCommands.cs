@@ -55,8 +55,8 @@ namespace MCG_3DPanel.Commands.Detail
                             || DetailWriter.Read(tr.GetObject(br.BlockTableRecord, OpenMode.ForRead)) != null;
                     if (found) { if (hasDetail) break; continue; }
                     string n = PartCollector.GetName(tr, br);
-                    if (n == null || !n.EndsWith("_Assy", StringComparison.Ordinal) || n.Length <= 5) continue;
-                    string panel = n.Substring(0, n.Length - 5);
+                    if (n == null || !PanelBlocks.IsPanel(tr, br)) continue;   // không cần đuôi _Assy (spec 2026-11-20 block-roles)
+                    string panel = PanelNames.Panel(n);
                     if (dir != null && checkedPanels.Add(panel) && Directory.Exists(dir)
                         && Directory.EnumerateFiles(dir, Detail3DMatch.CandidatePattern(n)).Any()) found = true; // tên file 3D = tên block _Assy + "_3D"
                 }
@@ -119,7 +119,7 @@ namespace MCG_3DPanel.Commands.Detail
             P2 centre = DetailCommandRules.Centre(region);
             ObjectId assyId = FindAssy(db, centre, out string assyName);
             if (assyId.IsNull) throw new StopException(view ? "The boundary is not on a panel." : "The rectangle is not on a panel.");
-            string panel = assyName.Substring(0, assyName.Length - "_Assy".Length);
+            string panel = PanelNames.Panel(assyName);
 
             // 3. Số DET + điểm đặt tên (Leader Note) ngay sau khi vẽ khung — người dùng tự tránh đè (kỹ sư 2026-11-18)
             int n = DetailNaming.NextDetailNumber(panel, BlockNames(db));
@@ -256,7 +256,7 @@ namespace MCG_3DPanel.Commands.Detail
             string panel = det.Panel;
             int n = det.Number;
             ObjectId assyId = AssyOf(db, det);
-            if (assyId.IsNull) throw new StopException($"The {panel}_Assy block of DET.{n} is no longer in this drawing. Nothing was drawn.");
+            if (assyId.IsNull) throw new StopException($"The panel block {panel} of DET.{n} is no longer in this drawing. Nothing was drawn.");
 
             var notes = new List<string>();
             using (Detail3DSource src = Open3D(doc, assyId, panel, what, cancelled, notes, out string file3D))
@@ -385,13 +385,13 @@ namespace MCG_3DPanel.Commands.Detail
         /// <summary>_Assy của DET: theo handle trong bản ghi (đúng tên &lt;panel&gt;_Assy), mất ⇒ tìm theo gốc DET trên plan.</summary>
         static ObjectId AssyOf(Database db, DetailRecord det)
         {
-            string want = det.Panel + "_Assy";
+            string want = det.Panel;   // so theo tên panel (bỏ _Assy nếu có)
             if (long.TryParse(det.AssyRefHandle, System.Globalization.NumberStyles.HexNumber, null, out long h)
                 && db.TryGetObjectId(new Handle(h), out ObjectId id) && !id.IsErased)
             {
                 using (Transaction tr = db.TransactionManager.StartOpenCloseTransaction())
                 {
-                    bool ok = tr.GetObject(id, OpenMode.ForRead) is BlockReference br && PartCollector.GetName(tr, br) == want;
+                    bool ok = tr.GetObject(id, OpenMode.ForRead) is BlockReference br && PanelNames.Panel(PartCollector.GetName(tr, br)) == want;
                     tr.Commit();
                     if (ok) return id;
                 }
@@ -1184,7 +1184,7 @@ namespace MCG_3DPanel.Commands.Detail
                 {
                     if (!(tr.GetObject(id, OpenMode.ForRead) is BlockReference br)) continue;
                     string n = PartCollector.GetName(tr, br);
-                    if (n == null || !n.EndsWith("_Assy", StringComparison.Ordinal) || n.Length <= 5) continue;
+                    if (n == null || !PanelBlocks.IsPanel(tr, br)) continue;   // không cần đuôi _Assy (spec 2026-11-20 block-roles)
                     Extents3d ext;
                     try { ext = br.GeometricExtents; }
                     catch (Autodesk.AutoCAD.Runtime.Exception) { continue; }

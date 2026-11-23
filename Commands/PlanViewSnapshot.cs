@@ -27,7 +27,7 @@ namespace MCG_3DPanel.Commands
             string panelBlock = build.PanelBlockName ?? "";
             var input = new PlanViewInput
             {
-                Panel = panelBlock.EndsWith("_Assy", StringComparison.Ordinal) ? panelBlock.Substring(0, panelBlock.Length - 5) : panelBlock,
+                Panel = Services.Classify.PanelNames.Panel(panelBlock),
                 Position = (int)build.Position,
                 PlateThickness = build.Input?.TopPlateThickness ?? 6,
             };
@@ -36,7 +36,7 @@ namespace MCG_3DPanel.Commands
             {
                 ReadMembers(tr, build, input);
                 ReadTopPlate(build, toBlock, input, ref error);
-                ReadDrafts(tr, build.SourceBtrId, input);
+                ReadDrafts(tr, build.SourceBtrId, build.SourceRefId, input);
                 ReadMarks(build, toBlock, input);
                 tr.Commit();
             }
@@ -101,20 +101,35 @@ namespace MCG_3DPanel.Commands
         }
 
         // ─── Nháp AM_9 trong <panel>_Structure / <panel>_Lashing Hole (lồng trong block 2D) + 1 lỗ lashing ───
-        private static void ReadDrafts(Transaction tr, ObjectId assyBtrId, PlanViewInput input)
+        private static void ReadDrafts(Transaction tr, ObjectId assyBtrId, ObjectId assyRefId, PlanViewInput input)
         {
-            var assy = (BlockTableRecord)tr.GetObject(assyBtrId, OpenMode.ForRead);
+            // Block vai trò theo dữ liệu đã lưu (spec 2026-11-20 block-roles), ở tầng bất kỳ; transform ghép lên hệ block panel.
+            var tree = RoleLocator.Walk(tr, assyBtrId);
+            var roles = RoleLocator.Read(tr, (BlockReference)tr.GetObject(assyRefId, OpenMode.ForRead, true), input.Panel);
+            var topNode = RoleLocator.Find(tree, roles.TopPlate);
+            var strNode = RoleLocator.Find(tree, roles.Structure);
+            var lashNode = RoleLocator.Find(tree, roles.LashingHole);
+            if (topNode != null) input.TopPlateBlockName = topNode.Name;
+            if (lashNode != null) input.LashingHoleBlockName = lashNode.Name;
             Point3d? topAt = null, lashAt = null;
-            foreach (ObjectId id in assy)
+            if (topNode != null)
             {
-                if (!(tr.GetObject(id, OpenMode.ForRead) is BlockReference br)) continue;
-                var btr = (BlockTableRecord)tr.GetObject(br.BlockTableRecord, OpenMode.ForRead);
-                if (btr.Name.EndsWith("_Top Plate", StringComparison.Ordinal)) { topAt = topAt ?? br.Position; if (input.Cog == null) ReadCog(tr, btr, br.BlockTransform, input); }
-                string source = btr.Name.EndsWith("_Structure", StringComparison.Ordinal) ? "Structure"
-                              : btr.Name.EndsWith("_Lashing Hole", StringComparison.Ordinal) ? "LashingHole" : null;
-                if (source == null) continue;
-                if (source == "LashingHole") { input.HasLashingHoleBlock = true; lashAt = lashAt ?? br.Position; }
-                Matrix3d xf = br.BlockTransform;
+                topAt = Point3d.Origin.TransformBy(topNode.ToPanel);
+                ReadCog(tr, (BlockTableRecord)tr.GetObject(topNode.BtrId, OpenMode.ForRead), topNode.ToPanel, input);
+            }
+            // COG luôn đúng tên (kỹ sư 2026-11-20): không nằm trong Top Plate ⇒ tìm trong cả panel.
+            foreach (var n in tree)
+            {
+                if (input.Cog != null) break;
+                ReadCog(tr, (BlockTableRecord)tr.GetObject(n.BtrId, OpenMode.ForRead), n.ToPanel, input);
+            }
+            foreach (var (node, source) in new[] { (strNode, "Structure"), (lashNode, "LashingHole") })
+            {
+                if (node == null) continue;
+                var btr = (BlockTableRecord)tr.GetObject(node.BtrId, OpenMode.ForRead);
+                if (source == "LashingHole") { input.HasLashingHoleBlock = true; lashAt = Point3d.Origin.TransformBy(node.ToPanel); }
+                Matrix3d xf = node.ToPanel;
+                double scale = new Vector3d(1, 0, 0).TransformBy(xf).Length;
                 foreach (ObjectId eid in btr)
                 {
                     var ent = tr.GetObject(eid, OpenMode.ForRead) as Entity;
@@ -139,7 +154,7 @@ namespace MCG_3DPanel.Commands
                     else if (source == "LashingHole" && ent is Circle c)
                     {
                         Point3d pc = c.Center.TransformBy(xf);
-                        if (input.Lashing == null) input.Lashing = new PvLashing { Diameter = 2 * c.Radius * Math.Abs(br.ScaleFactors.X), X = pc.X, Y = pc.Y };
+                        if (input.Lashing == null) input.Lashing = new PvLashing { Diameter = 2 * c.Radius * scale, X = pc.X, Y = pc.Y };
                         input.Lashing.Holes.Add((pc.X, pc.Y));   // mọi lỗ: chọn lỗ ghi Ø + hàng/cột lỗ cho kích thước cục bộ
                     }
                 }

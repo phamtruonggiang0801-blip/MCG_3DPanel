@@ -16,13 +16,13 @@ namespace MCG_3DPanel.Services.Classify
         /// <summary>Duyệt đệ quy blockRef, gom part vào <paramref name="outParts"/>.</summary>
         public static void Collect(Transaction tr, BlockReference blockRef, Matrix3d accum, List<PanelPart> outParts)
         {
-            Collect(tr, blockRef, accum, outParts, new List<ObjectId> { blockRef.ObjectId });
+            Collect(tr, blockRef, accum, outParts, new List<ObjectId> { blockRef.ObjectId }, new List<string> { GetName(tr, blockRef) });
         }
 
         /// <summary><paramref name="pathPrefix"/> = chuỗi ObjectId các blockRef container đã duyệt
         /// (từ ngoài cùng), để dựng FullSubentityPath cho highlight entity lồng.</summary>
         private static void Collect(Transaction tr, BlockReference blockRef, Matrix3d accum,
-                                    List<PanelPart> outParts, List<ObjectId> pathPrefix)
+                                    List<PanelPart> outParts, List<ObjectId> pathPrefix, List<string> owners)
         {
             var btr = (BlockTableRecord)tr.GetObject(blockRef.BlockTableRecord, OpenMode.ForRead);
             foreach (ObjectId id in btr)
@@ -41,7 +41,7 @@ namespace MCG_3DPanel.Services.Classify
                         continue;
 
                     var childPrefix = new List<ObjectId>(pathPrefix) { nested.ObjectId };
-                    Collect(tr, nested, accum * nested.BlockTransform, outParts, childPrefix);
+                    Collect(tr, nested, accum * nested.BlockTransform, outParts, childPrefix, new List<string>(owners) { GetName(tr, nested) });
                     continue;
                 }
 
@@ -54,6 +54,7 @@ namespace MCG_3DPanel.Services.Classify
                         pathPrefix.CopyTo(full);
                         full[pathPrefix.Count] = pl.ObjectId;
                         part.IdPath = full;
+                        part.Owners = new List<string>(owners);   // vai trò block ở tầng bất kỳ (spec 2026-11-20 block-roles)
                         outParts.Add(part);
                     }
                     continue;
@@ -70,6 +71,7 @@ namespace MCG_3DPanel.Services.Classify
                         pathPrefix.CopyTo(full);
                         full[pathPrefix.Count] = cir.ObjectId;
                         part.IdPath = full;
+                        part.Owners = new List<string>(owners);   // vai trò block ở tầng bất kỳ (spec 2026-11-20 block-roles)
                         outParts.Add(part);
                     }
                 }
@@ -182,6 +184,7 @@ namespace MCG_3DPanel.Services.Classify
                     Centroid = c,
                     Bounds = bounds,
                     Vertices = null,
+                    IsCircle = true,
                     Transform = accum,
                     IsHorizontal = true,
                     PerpCenter = c.Y,
