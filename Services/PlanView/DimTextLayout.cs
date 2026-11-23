@@ -19,6 +19,24 @@ namespace MCG_3DPanel.Services.PlanView
         public const double Lift = 6.5;           // mm giấy: tâm chữ tầng 1 (trên hàng chữ "vừa khoảng" của AutoCAD ở ~2.5 — tờ tay 6.0–6.5)
         public const double Step = 3.8;           // mm giấy: tầng 2 cao hơn tầng 1 (cao chữ 3 + khe 0.8)
         public const double Clear = 0.8;          // mm giấy: khe tối thiểu giữa 2 chữ cùng tầng
+        public const double TextCentre = 2.5;     // mm giấy: tâm chữ cách đường kích thước / landing, phía "trên" (đo tờ 7D-17P 1:50: 895.7 → 770.7)
+
+        /// <summary>Hộp chữ (cùng hệ toạ độ với Space) như AutoCAD vẽ: tâm cách đường kích thước — hoặc cách landing tại TextPosition
+        /// khi chữ đã dời (DIMTMOVE 1, đo 2026-11-23) — <see cref="TextCentre"/> về phía "trên" (DIMTAD 1); chữ xoay theo đường kích
+        /// thước, cao <see cref="TextHeight"/>. Không ngang / dọc ⇒ null.</summary>
+        public static (double X0, double Y0, double X1, double Y1)? TextBox(PvDim d, int scale)
+        {
+            if (d.Kind != "Rotated") return null;
+            bool h = IsH(d);
+            if (!h && !IsV(d)) return null;
+            // Phía "trên" = vector (−sin r, cos r): ngang ⇒ +y; xoay 90° ⇒ −x.
+            double side = Math.Sign(h ? Math.Cos(d.Rotation) : -Math.Sin(d.Rotation)) * TextCentre * scale;
+            double cx, cy;
+            if (d.TextX.HasValue && d.TextY.HasValue) { cx = d.TextX.Value + (h ? 0 : side); cy = d.TextY.Value + (h ? side : 0); }
+            else { cx = h ? Mid(d, true) : d.LineX + side; cy = h ? d.LineY + side : Mid(d, false); }
+            double along = Width(d) / 2 * scale, across = TextHeight / 2 * scale;
+            return h ? (cx - along, cy - across, cx + along, cy + across) : (cx - across, cy - along, cx + across, cy + along);
+        }
 
         public static void Arrange(IEnumerable<PvDim> dims, int scale)
         {
