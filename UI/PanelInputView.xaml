@@ -75,6 +75,9 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource HelperTextStyle}"
                                    Text="The blocks the tool uses for each part of the panel. If one is wrong, choose another, or click Pick and click an object of that block, then press Build 3D."/>
+                        <!-- Bản vẽ có nhiều panel: chọn panel đang xem vai trò (review 2026-11-23). -->
+                        <ComboBox x:Name="CmbRolePanel" Visibility="Collapsed" Margin="0,0,0,4" DisplayMemberPath="Name"
+                                  SelectionChanged="CmbRolePanel_SelectionChanged" ToolTip="This drawing has several panels — choose the one to show"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" MinWidth="90"/>

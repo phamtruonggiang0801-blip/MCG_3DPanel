@@ -197,7 +197,7 @@ namespace MCG_3DPanel.Commands.Detail
             // Lashing Hole bỏ (kỹ sư 2026-11-18): lỗ lashing không dựng 3D ⇒ không vẽ vào detail.
             // Lỗ khoét Top Plate lấy từ 3D (TopPlateOutline), không từ block 2D.
             // Block vai trò theo dữ liệu đã lưu, không theo tên (spec 2026-11-20 block-roles); bản vẽ cũ ⇒ quy ước tên cũ.
-            var roles = MCG_3DPanel.Commands.RoleLocator.Read(tr, assyRef.BlockTableRecord, panel);
+            var roles = MCG_3DPanel.Commands.RoleLocator.Read(tr, assyRef, panel);
             var tree = MCG_3DPanel.Commands.RoleLocator.Walk(tr, assyRef.BlockTableRecord);
             var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { panel + "_Top Plate", panel + "_Lashing Hole" };
             if (!string.IsNullOrEmpty(roles.TopPlate)) skip.Add(roles.TopPlate);

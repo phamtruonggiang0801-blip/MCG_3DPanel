@@ -51,13 +51,19 @@ namespace MCG_3DPanel.Commands
             return null;
         }
 
-        /// <summary>Vai trò đã lưu trên định nghĩa block panel; chưa có (bản vẽ build trước khi có vai trò) ⇒ quy ước tên cũ.</summary>
-        public static RoleSet Read(Transaction tr, ObjectId panelBtr, string panel)
+        /// <summary>Vai trò đã lưu trên định nghĩa block panel, còn khớp nội dung; chưa có / không khớp (bản vẽ build trước khi có vai trò,
+        /// vai trò chưa lưu) ⇒ TỰ CHỌN theo nội dung như lúc Build — không quay về quy ước tên (review 2026-11-23).</summary>
+        public static RoleSet Read(Transaction tr, BlockReference panelRef, string panel)
         {
-            RoleSet r = null;
-            try { r = RoleSet.FromJson(CorrectionXRecord.Read(tr, panelBtr, CorrectionXRecord.RolesKey)); }
+            RoleSet saved = null;
+            try { saved = RoleSet.FromJson(CorrectionXRecord.Read(tr, panelRef.BlockTableRecord, CorrectionXRecord.RolesKey)); }
             catch (Autodesk.AutoCAD.Runtime.Exception) { }
-            return r ?? new RoleSet { TopPlate = panel + "_Top Plate", Structure = panel + "_Structure", LashingHole = panel + "_Lashing Hole" };
+            try { return BlockRoles.Resolve(saved, RoleScanner.Scan(tr, panelRef), out _); }
+            catch (System.Exception)
+            {
+                // Quét lỗi ⇒ vai trò đã lưu, hoặc quy ước tên cũ (an toàn hơn là không có gì).
+                return saved ?? new RoleSet { TopPlate = panel + "_Top Plate", Structure = panel + "_Structure", LashingHole = panel + "_Lashing Hole" };
+            }
         }
 
         /// <summary>Tên mọi block nằm trên đường từ block panel tới các block vai trò (block trung gian) — Detail đi xuyên qua chúng.</summary>

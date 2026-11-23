@@ -75,9 +75,12 @@ namespace MCG_3DPanel.Services.Classify
         public static RoleSet AutoPick(IEnumerable<RolePart> parts)
         {
             var list = (parts ?? Enumerable.Empty<RolePart>()).Where(p => !string.IsNullOrEmpty(p.Owner)).ToList();
-            var topPart = list.Where(IsPlate).OrderByDescending(p => p.Area).FirstOrDefault();
-            var strGroup = list.Where(IsMember).GroupBy(p => p.Owner, Cmp).OrderByDescending(g => g.Sum(p => p.Length)).FirstOrDefault();
-            var topGroup = topPart == null ? new List<RolePart>() : list.Where(p => Cmp.Equals(p.Owner, topPart.Owner)).ToList();
+            var topPart = DeckPart(list);
+            string topDirect = topPart?.Owner;
+            // Structure: nét AM_0 NGOÀI block chứa tấm boong (701: boong + viền lỗ vẽ AM_0 trong block Top Plate — review 2026-11-23).
+            var strGroup = list.Where(p => IsMember(p) && !ReferenceEquals(p, topPart) && !In(p.Chain, topDirect))
+                               .GroupBy(p => p.Owner, Cmp).OrderByDescending(g => g.Sum(p => p.Length)).FirstOrDefault();
+            var topGroup = topPart == null ? new List<RolePart>() : list.Where(p => Cmp.Equals(p.Owner, topDirect)).ToList();
             // Nâng lên block cha CAO NHẤT chưa chứa vai trò kia: bản vẽ phẳng ⇒ block con cấp 1 (như luật cũ, lỗ khoét trong block lồng
             // của Top Plate vẫn thuộc vùng boong); có block trung gian ⇒ dừng ngay dưới nó.
             string top = topPart == null ? null : Lift(topPart, strGroup?.ToList() ?? new List<RolePart>());
@@ -86,6 +89,12 @@ namespace MCG_3DPanel.Services.Classify
                               .GroupBy(p => p.Owner, Cmp).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key;
             return new RoleSet { TopPlate = top, Structure = str, LashingHole = lash };
         }
+
+        /// <summary>Tấm boong: polyline layer "0" lớn nhất; không có (701-series vẽ boong trên AM_0, layer 0 chỉ còn lỗ Ø80) ⇒ part AM_0
+        /// diện tích lớn nhất.</summary>
+        static RolePart DeckPart(List<RolePart> list)
+            => list.Where(IsPlate).OrderByDescending(p => p.Area).FirstOrDefault()
+               ?? list.Where(p => IsMember(p) && !p.Circle).OrderByDescending(p => p.Area).FirstOrDefault();
 
         /// <summary>Từ block chứa trực tiếp của <paramref name="rep"/>, đi lên tới block cha cao nhất (không tính block panel) mà không part
         /// nào của <paramref name="avoid"/> nằm trong.</summary>
@@ -120,6 +129,7 @@ namespace MCG_3DPanel.Services.Classify
         /// <summary>Ứng viên cho 1 vai trò: chỉ block có nội dung đúng vai trò, điểm giảm dần.</summary>
         public static List<RoleCandidate> Candidates(Role role, IEnumerable<RolePart> parts)
         {
+            bool anyPlate = (parts ?? Enumerable.Empty<RolePart>()).Any(IsPlate);   // 701: không có tấm layer 0
             // Mỗi block ở mọi tầng (trừ block panel khi part nằm sâu hơn) là 1 ứng viên, tính trên toàn bộ part bên trong nó.
             var groups = (parts ?? Enumerable.Empty<RolePart>()).Where(p => !string.IsNullOrEmpty(p.Owner))
                 .SelectMany(p => (p.Chain.Count > 1 ? p.Chain.Skip(1) : p.Chain).Distinct(Cmp).Select(b => (Block: b, Part: p)))
@@ -131,9 +141,11 @@ namespace MCG_3DPanel.Services.Classify
                 {
                     case Role.TopPlate:
                     {
-                        var big = g.Where(IsPlate).OrderByDescending(p => p.Area).FirstOrDefault();
+                        // Không block nào có tấm layer 0 (701) ⇒ xét tấm AM_0 lớn nhất của block.
+                        var big = anyPlate ? g.Where(IsPlate).OrderByDescending(p => p.Area).FirstOrDefault()
+                                           : g.Where(p => IsMember(p) && !p.Circle).OrderByDescending(p => p.Area).FirstOrDefault();
                         if (big == null) continue;
-                        int holes = g.Count(p => p.Layer == LayerTopPlate) - 1;
+                        int holes = g.Count(p => p.Layer == LayerTopPlate) - (big.Layer == LayerTopPlate ? 1 : 0);
                         r.Add(new RoleCandidate
                         {
                             Block = g.Key, Score = big.Area,
@@ -184,8 +196,16 @@ namespace MCG_3DPanel.Services.Classify
         }
 
         /// <summary>Part (chuỗi block chứa nó) thuộc vai trò <paramref name="role"/>.</summary>
+        /// <remarks>Vai trò là CHÍNH block panel (nét vẽ thẳng trong panel): chỉ part nằm trực tiếp trong panel thuộc vai trò đó — part trong
+        /// block con không (như luật cũ; review 2026-11-23).</remarks>
         public static bool In(IEnumerable<string> owners, string role)
-            => !string.IsNullOrEmpty(role) && owners != null && owners.Any(o => Cmp.Equals(o, role));
+        {
+            if (string.IsNullOrEmpty(role) || owners == null) return false;
+            var l = owners as IReadOnlyList<string> ?? owners.ToList();
+            if (l.Count > 0 && Cmp.Equals(l[0], role)) return l.Count == 1;
+            for (int i = 1; i < l.Count; i++) if (Cmp.Equals(l[i], role)) return true;
+            return false;
+        }
 
         static string M(double mm) => (mm / 1000.0).ToString("0.#", Inv);
     }

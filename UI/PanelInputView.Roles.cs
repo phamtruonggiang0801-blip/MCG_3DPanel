@@ -35,29 +35,70 @@ namespace MCG_3DPanel.UI
         }
 
         /// <summary>Nạp nhóm vai trò cho bản vẽ 2D <paramref name="doc"/> (null / không có panel ⇒ ẩn).</summary>
+        /// <summary>1 panel trong bản vẽ (ô chọn khi có nhiều panel).</summary>
+        private sealed class RolePanel { public ObjectId Ref { get; set; } public string Name { get; set; } }
+
+        /// <summary>Handle reference panel người dùng chọn lần trước (giữ khi nạp lại).</summary>
+        private string _rolePanelHandle;
+
         public void ShowRoles(Document doc)
         {
             try
             {
                 _roleDoc = null; _rolePanelRef = ObjectId.Null;
                 if (doc == null) { GrpRoles.Visibility = System.Windows.Visibility.Collapsed; return; }
-                RoleSet saved = null;
-                ObjectId found = ObjectId.Null;
+                var panels = new List<RolePanel>();
                 using (Transaction tr = doc.Database.TransactionManager.StartOpenCloseTransaction())
                 {
                     var ms = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(doc.Database), OpenMode.ForRead);
                     foreach (ObjectId id in ms)
                         if (tr.GetObject(id, OpenMode.ForRead) is BlockReference br && PanelBlocks.IsPanel(tr, br))
-                        {
-                            found = id;
-                            _roleParts = RoleScanner.Scan(tr, br);
-                            saved = RoleSet.FromJson(CorrectionXRecord.Read(tr, br.BlockTableRecord, CorrectionXRecord.RolesKey));
-                            break;
-                        }
+                            panels.Add(new RolePanel { Ref = id, Name = PartCollector.GetName(tr, br) });
                 }
-                if (found.IsNull) { GrpRoles.Visibility = System.Windows.Visibility.Collapsed; return; }
+                if (panels.Count == 0) { GrpRoles.Visibility = System.Windows.Visibility.Collapsed; return; }
+                // Nhiều panel (review 2026-11-23): ô chọn panel; giữ panel đã chọn lần trước nếu còn.
+                var pick = panels.FirstOrDefault(p => p.Ref.Handle.ToString() == _rolePanelHandle) ?? panels[0];
+                _rolePanelHandle = pick.Ref.Handle.ToString();
+                _loadingRoles = true;
+                try
+                {
+                    CmbRolePanel.ItemsSource = panels;
+                    CmbRolePanel.SelectedItem = pick;
+                    CmbRolePanel.Visibility = panels.Count > 1 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+                }
+                finally { _loadingRoles = false; }
+                LoadRolePanel(doc, pick);
+            }
+            catch (System.Exception ex)
+            {
+                GrpRoles.Visibility = System.Windows.Visibility.Collapsed;
+                SetStatus("The block roles could not be read: " + ex.Message, error: true);
+            }
+        }
+
+        private void CmbRolePanel_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loadingRoles || !(CmbRolePanel.SelectedItem is RolePanel p)) return;
+            var doc = AcadApp.DocumentManager.MdiActiveDocument;
+            if (doc == null || p.Ref.Database != doc.Database) return;
+            try { _rolePanelHandle = p.Ref.Handle.ToString(); LoadRolePanel(doc, p); }
+            catch (System.Exception ex) { SetStatus("The block roles could not be read: " + ex.Message, error: true); }
+        }
+
+        /// <summary>Nạp vai trò của 1 panel vào 3 dropdown; tiêu đề nhóm ghi tên panel.</summary>
+        private void LoadRolePanel(Document doc, RolePanel panel)
+        {
+            {
+                RoleSet saved;
+                using (Transaction tr = doc.Database.TransactionManager.StartOpenCloseTransaction())
+                {
+                    var br = (BlockReference)tr.GetObject(panel.Ref, OpenMode.ForRead);
+                    _roleParts = RoleScanner.Scan(tr, br);
+                    saved = RoleSet.FromJson(CorrectionXRecord.Read(tr, br.BlockTableRecord, CorrectionXRecord.RolesKey));
+                }
+                GrpRoles.Header = "BLOCK ROLES — " + panel.Name;
                 _roleDoc = doc;
-                _rolePanelRef = found;
+                _rolePanelRef = panel.Ref;
                 _roles = BlockRoles.Resolve(saved, _roleParts, out string note);
                 _loadingRoles = true;
                 try
@@ -69,11 +110,6 @@ namespace MCG_3DPanel.UI
                 finally { _loadingRoles = false; }
                 ShowRolesNote(note);
                 GrpRoles.Visibility = System.Windows.Visibility.Visible;
-            }
-            catch (System.Exception ex)
-            {
-                GrpRoles.Visibility = System.Windows.Visibility.Collapsed;
-                SetStatus("The block roles could not be read: " + ex.Message, error: true);
             }
         }
 

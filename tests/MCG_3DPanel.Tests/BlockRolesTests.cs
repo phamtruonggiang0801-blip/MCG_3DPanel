@@ -171,3 +171,57 @@ public class BlockRolesPickTests
     [Fact]
     public void Candidate_None_ToString() => Assert.Equal("None", new RoleCandidate { Block = null, Summary = "None" }.ToString());
 }
+
+public class BlockRolesReviewTests
+{
+    static RolePart P(string layer, double area, double len, bool circle, params string[] chain) => new RolePart
+    { Owners = chain.ToList(), Layer = layer, Area = area, Length = len, Circle = circle, MaxX = 16000, MaxY = 13000 };
+
+    // 701-series: boong vẽ AM_0, layer 0 chỉ có lỗ Ø80 trong block Top Plate (review 2026-11-23, Critical 1).
+    static List<RolePart> Series701() => new List<RolePart>
+    {
+        P("Mechanical-AM_0", 2e8, 16000, false, "PANEL", "TP"),
+        P("0", 5000, 80, true, "PANEL", "TP"), P("0", 5000, 80, true, "PANEL", "TP"),
+        P("Mechanical-AM_0", 5e4, 5000, false, "PANEL", "ST"), P("Mechanical-AM_0", 5e4, 5000, false, "PANEL", "ST"),
+    };
+
+    [Fact]
+    public void Series701_DeckOnAm0_TopPlateFound_NoLashing()
+    {
+        var r = BlockRoles.AutoPick(Series701());
+        Assert.Equal("TP", r.TopPlate);
+        Assert.Equal("ST", r.Structure);
+        Assert.Null(r.LashingHole);
+        Assert.Contains(BlockRoles.Candidates(Role.TopPlate, Series701()), c => c.Block == "TP");
+    }
+
+    // Boong vẽ thẳng trong block panel, kết cấu trong block con (review Important 2): web KHÔNG thuộc vùng boong.
+    [Fact]
+    public void DeckDirectlyInPanel_WebsNotInTop()
+    {
+        var parts = new List<RolePart>
+        {
+            P("0", 2e8, 0, false, "PANEL"),
+            P("Mechanical-AM_0", 5e4, 5000, false, "PANEL", "ST"),
+        };
+        var r = BlockRoles.AutoPick(parts);
+        Assert.Equal("PANEL", r.TopPlate);
+        Assert.True(BlockRoles.In(parts[0].Owners, r.TopPlate));
+        Assert.False(BlockRoles.In(parts[1].Owners, r.TopPlate));
+    }
+
+    // Top Plate chứa nhiều nét AM_0 (viền lỗ) hơn tổng kết cấu (review Important 3): Structure KHÔNG được trùng Top Plate.
+    [Fact]
+    public void TopPlateWithManyAm0Outlines_StructureIsNotTopPlate()
+    {
+        var parts = new List<RolePart>
+        {
+            P("0", 2e8, 0, false, "PANEL", "TP"),
+            P("Mechanical-AM_0", 1e4, 9000, false, "PANEL", "TP"), P("Mechanical-AM_0", 1e4, 9000, false, "PANEL", "TP"),
+            P("Mechanical-AM_0", 5e4, 5000, false, "PANEL", "ST"),
+        };
+        var r = BlockRoles.AutoPick(parts);
+        Assert.Equal("TP", r.TopPlate);
+        Assert.Equal("ST", r.Structure);
+    }
+}

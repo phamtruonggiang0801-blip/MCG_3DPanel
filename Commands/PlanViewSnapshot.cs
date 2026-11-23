@@ -36,7 +36,7 @@ namespace MCG_3DPanel.Commands
             {
                 ReadMembers(tr, build, input);
                 ReadTopPlate(build, toBlock, input, ref error);
-                ReadDrafts(tr, build.SourceBtrId, input);
+                ReadDrafts(tr, build.SourceBtrId, build.SourceRefId, input);
                 ReadMarks(build, toBlock, input);
                 tr.Commit();
             }
@@ -101,11 +101,11 @@ namespace MCG_3DPanel.Commands
         }
 
         // ─── Nháp AM_9 trong <panel>_Structure / <panel>_Lashing Hole (lồng trong block 2D) + 1 lỗ lashing ───
-        private static void ReadDrafts(Transaction tr, ObjectId assyBtrId, PlanViewInput input)
+        private static void ReadDrafts(Transaction tr, ObjectId assyBtrId, ObjectId assyRefId, PlanViewInput input)
         {
             // Block vai trò theo dữ liệu đã lưu (spec 2026-11-20 block-roles), ở tầng bất kỳ; transform ghép lên hệ block panel.
             var tree = RoleLocator.Walk(tr, assyBtrId);
-            var roles = RoleLocator.Read(tr, assyBtrId, input.Panel);
+            var roles = RoleLocator.Read(tr, (BlockReference)tr.GetObject(assyRefId, OpenMode.ForRead, true), input.Panel);
             var topNode = RoleLocator.Find(tree, roles.TopPlate);
             var strNode = RoleLocator.Find(tree, roles.Structure);
             var lashNode = RoleLocator.Find(tree, roles.LashingHole);
