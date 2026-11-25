@@ -15,7 +15,7 @@ namespace MCG_3DPanel.Commands
     public static class CadPick
     {
         /// <summary>Đang trong vòng Pick (nút Pick bấm lại / hook Esc bỏ qua).</summary>
-        public static bool IsPicking { get; private set; }
+        public static bool IsPicking { get; internal set; }   // internal: Pick vai trò block (RoleScanner) dùng chung cờ
 
         /// <summary>
         /// Lặp chọn như AutoCAD (kỹ sư 2026-11-05): click trúng chi tiết ⇒ chọn lồng (như NENTSEL); click chỗ TRỐNG ⇒ kéo

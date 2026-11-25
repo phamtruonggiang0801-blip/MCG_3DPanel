@@ -91,27 +91,36 @@
                                 <Style x:Key="RoleItemStyle" TargetType="ComboBoxItem">
                                     <EventSetter Event="MouseEnter" Handler="RoleItem_MouseEnter"/>
                                 </Style>
+                                <!-- Pick cùng cao 24 + cùng margin dưới với dropdown cạnh nó (nút chung cao 26 ⇒ lệch 2 px, checklist C1 / L10). -->
+                                <Style x:Key="RolePickButtonStyle" TargetType="Button" BasedOn="{StaticResource ToolbarButtonStyle}">
+                                    <Setter Property="Height" Value="24"/>
+                                    <Setter Property="Margin" Value="4,0,0,4"/>
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                </Style>
                             </Grid.Resources>
 
                             <TextBlock Grid.Row="0" Grid.Column="0" Text="Top Plate" Style="{StaticResource ParamLabelStyle}"
                                        ToolTip="The block holding the deck plate (largest closed polyline on layer 0) and its holes"/>
                             <ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbRoleTop" Tag="TopPlate" ItemContainerStyle="{StaticResource RoleItemStyle}"
-                                      SelectionChanged="CmbRole_SelectionChanged"/>
-                            <Button Grid.Row="0" Grid.Column="2" Content="Pick" Tag="TopPlate" Style="{StaticResource ToolbarButtonStyle}" Click="BtnRolePick_Click"
+                                      SelectionChanged="CmbRole_SelectionChanged" DropDownClosed="CmbRole_DropDownClosed"
+                                      ToolTip="The block used as the Top Plate. Hover an item to light it up in the drawing."/>
+                            <Button Grid.Row="0" Grid.Column="2" Content="Pick" Tag="TopPlate" Style="{StaticResource RolePickButtonStyle}" Click="BtnRolePick_Click"
                                     ToolTip="Click an object of the Top Plate block in the drawing"/>
 
                             <TextBlock Grid.Row="1" Grid.Column="0" Text="Structure" Style="{StaticResource ParamLabelStyle}"
                                        ToolTip="The block holding the webs, brackets and plates (layer Mechanical-AM_0)"/>
                             <ComboBox Grid.Row="1" Grid.Column="1" x:Name="CmbRoleStructure" Tag="Structure" ItemContainerStyle="{StaticResource RoleItemStyle}"
-                                      SelectionChanged="CmbRole_SelectionChanged"/>
-                            <Button Grid.Row="1" Grid.Column="2" Content="Pick" Tag="Structure" Style="{StaticResource ToolbarButtonStyle}" Click="BtnRolePick_Click"
+                                      SelectionChanged="CmbRole_SelectionChanged" DropDownClosed="CmbRole_DropDownClosed"
+                                      ToolTip="The block used as the Structure. Hover an item to light it up in the drawing."/>
+                            <Button Grid.Row="1" Grid.Column="2" Content="Pick" Tag="Structure" Style="{StaticResource RolePickButtonStyle}" Click="BtnRolePick_Click"
                                     ToolTip="Click an object of the Structure block in the drawing"/>
 
                             <TextBlock Grid.Row="2" Grid.Column="0" Text="Lashing Hole" Style="{StaticResource ParamLabelStyle}"
                                        ToolTip="The block holding the lashing hole circles (for the lashing hole plan). None = the panel has none."/>
                             <ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbRoleLashing" Tag="LashingHole" ItemContainerStyle="{StaticResource RoleItemStyle}"
-                                      SelectionChanged="CmbRole_SelectionChanged"/>
-                            <Button Grid.Row="2" Grid.Column="2" Content="Pick" Tag="LashingHole" Style="{StaticResource ToolbarButtonStyle}" Click="BtnRolePick_Click"
+                                      SelectionChanged="CmbRole_SelectionChanged" DropDownClosed="CmbRole_DropDownClosed"
+                                      ToolTip="The block used for the lashing holes, or None. Hover an item to light it up in the drawing."/>
+                            <Button Grid.Row="2" Grid.Column="2" Content="Pick" Tag="LashingHole" Style="{StaticResource RolePickButtonStyle}" Click="BtnRolePick_Click"
                                     ToolTip="Click an object of the Lashing Hole block in the drawing"/>
                         </Grid>
                         <TextBlock x:Name="TxtRolesNote" Style="{StaticResource HelperTextStyle}" Foreground="#FF9C5700" Visibility="Collapsed"/>

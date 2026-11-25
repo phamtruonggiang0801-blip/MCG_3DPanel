@@ -154,19 +154,54 @@ namespace MCG_3DPanel.UI
                 }
                 string err;
                 using (_roleDoc.LockDocument()) err = PanelCommands.WriteRoles(_roleDoc.Database, PanelBtr(), next);
-                if (err != null) { SetStatus(err, error: true); return; }
+                if (err != null) { RevertRoles(); SetStatus(err, error: true); return; }
                 _roles = next;
                 RolesWaiting.Add(RoleKey());
                 ShowRolesNote(null);
                 Highlight(c.Block);
                 SetStatus("Block roles changed — press Build 3D to rebuild with them (save the drawing when asked).");
             }
-            catch (System.Exception ex) { SetStatus("The block roles could not be changed: " + ex.Message, error: true); }
+            catch (System.Exception ex)
+            {
+                RevertRoles();
+                SetStatus("The block roles could not be changed: " + ex.Message, error: true);
+            }
+        }
+
+        /// <summary>Không lưu được ⇒ dropdown về đúng giá trị đang lưu trong bản vẽ (checklist A5/E5). Không ném.</summary>
+        private void RevertRoles()
+        {
+            try { if (_roleDoc != null) ShowRoles(_roleDoc); }
+            catch (System.Exception ex) { System.Diagnostics.Debug.WriteLine("[MCG_3DPanel] RevertRoles: " + ex.Message); }
         }
 
         private void RoleItem_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
         {
             if ((sender as ComboBoxItem)?.DataContext is RoleCandidate c) Highlight(c.Block);
+        }
+
+        /// <summary>Đóng danh sách (chọn hay không) ⇒ sáng lại block ĐANG chọn, không giữ block rê chuột cuối cùng.</summary>
+        private void CmbRole_DropDownClosed(object sender, EventArgs e)
+        {
+            if (_roleDoc == null || !(sender is ComboBox cmb)) return;
+            Highlight((cmb.SelectedItem as RoleCandidate)?.Block);
+        }
+
+        /// <summary>Bản vẽ đang hiện vai trò bị đóng ⇒ quên nó và bỏ đánh dấu "chờ Build" của nó (con trỏ Database có thể bị bản vẽ sau
+        /// dùng lại ⇒ không được để ghi chú cũ hiện nhầm). Không ném.</summary>
+        internal void ForgetRoles(Database db)
+        {
+            if (db == null) return;
+            string prefix = $"{db.UnmanagedObject.ToInt64():X}:";
+            RolesWaiting.RemoveWhere(k => k.StartsWith(prefix, StringComparison.Ordinal));
+            if (_roleDoc != null && _roleDoc.Database == db)
+            {
+                _roleDoc = null;
+                _rolePanelRef = ObjectId.Null;
+                _roleParts = new List<RolePart>();
+                _rolePanelHandle = null;
+                GrpRoles.Visibility = System.Windows.Visibility.Collapsed;
+            }
         }
 
         /// <summary>Làm sáng mọi nét của block <paramref name="block"/> trong panel (không zoom). null ⇒ tắt.</summary>

@@ -219,3 +219,21 @@ Work on a COPY of `Plan - CAS-0062239.dwg` (7D-16P) with its `_3D.dwg` next to i
 | K33 | Place a fitting block that has attributes inside a DET rectangle, run Detail Plan. | The fitting appears without its attribute text and the status `Notes: …` names the block (`attribute values of block(s) … are not shown in the detail`). |
 | K34 | Build a panel whose top plate is not at Z 0..t in the 3D file (e.g. moved up), run Detail Plan. On a panel without a top plate, run again. | The plan cut sits just under the top plate (members shown, top plate omitted). Without a top plate the cut is at Z = -1 and the status note says `no top plate in the 3D file; the plan cut is at Z = -1`. |
 | K35 | Make a section that crosses no structure after moving the DET rectangle, run Update Details twice, then move the rectangle back and Update again. | The section block stays empty (note), and after moving back its content returns at the same place under its title — no drift after the empty updates. |
+
+## L. Block Roles (2026-11-25)
+
+Input tab › BLOCK ROLES, in a saved 2D drawing with a panel. Spec: `docs/superpowers/specs/2026-11-20-block-roles-design.md`.
+
+| # | Steps | Expected |
+|---|---|---|
+| L1 | Open a 2D drawing with one panel, then a 3D file, then close every drawing. | 2D: the group shows `BLOCK ROLES — <panel>` with Top Plate / Structure / Lashing Hole filled, no panel selector. 3D file and no drawing: the group is hidden. |
+| L2 | A 2D drawing with two panels: pick the second one in the selector, switch to another drawing and back. | The roles follow the chosen panel; after switching back the same panel is still chosen. |
+| L3 | Open a role dropdown and hover the items, then close it with Esc (no choice). | Each hovered block lights up in the drawing (no zoom). After closing, the block of the CURRENT choice is lit, not the last hovered one. |
+| L4 | Choose another Structure block. | The status says `Block roles changed — press Build 3D …`, the orange note appears, the drawing gets a `*`. Build 3D (Update) uses the new block and the note goes away. |
+| L5 | Choose the same block for Top Plate and Structure. | `Top Plate and Structure must be different blocks.` (red); the dropdown goes back to the saved block. |
+| L6 | Make saving fail (e.g. open the drawing read-only, or lock it in another session), then change a role. | A red message says the roles could not be saved, and the dropdown goes back to the saved block. |
+| L7 | Click Pick next to Structure, click a web inside the panel. Then Pick again and click something outside the panel; then Pick and press Esc. | First: Structure switches to the web's block (as L4). Outside: `That object is not inside the panel block.` Esc: nothing changes, no message. |
+| L8 | Click a role Pick, then (prompt still open) click the same Pick, another role Pick, or Pick on the Result / Naming tab. | `Already picking — finish it in the drawing first …`; the first prompt keeps working. Start LINE first, then Pick: `Finish or cancel the current command (LINE) first.` |
+| L9 | Change a role (orange note shows), close that drawing without saving, open another 2D drawing. | The other drawing shows no `Block roles changed` note. No error. |
+| L10 | Hover the three role dropdowns, their labels and the Pick buttons. | Every tooltip is English and says what the control does. Dropdowns and Pick buttons are the same height, centred in their row; narrowing the palette clips nothing. |
+| L11 | A panel block NOT named `…_Assy` (roles stored by a Build): Build 3D, Plan View, Detail Plan. | The panel is found by its stored roles; all three work as with an `_Assy` block. |

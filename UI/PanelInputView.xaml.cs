@@ -182,6 +182,7 @@ namespace MCG_3DPanel.UI
             {
                 if (_pending != null && !_pending.SourceRefId.IsNull && _pending.SourceRefId.Database == db) RevertPending();
                 if (db != null && db.UnmanagedObject == _shownDb) ForgetShown();   // con trỏ có thể bị Database mới dùng lại
+                ForgetRoles(db);   // nhóm BLOCK ROLES của bản vẽ đang đóng (checklist A4)
             }
             catch (System.Exception ex) { Debug.WriteLine("[MCG_3DPanel] Input OnDocumentClosing: " + ex.Message); }
         }

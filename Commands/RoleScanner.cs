@@ -57,8 +57,17 @@ namespace MCG_3DPanel.Commands
         public static List<string> PickChain(Document doc, ObjectId panelRef, string role, out string error)
         {
             error = null;
-            try { Autodesk.AutoCAD.Internal.Utils.SetFocusToDwgView(); } catch { }
-            var r = doc.Editor.GetNestedEntity(new PromptNestedEntityOptions($"\nPick an object of the {role} block: "));
+            // Chung cờ với Pick của Result / Naming (checklist H8): bấm Pick lần 2 khi prompt còn mở ⇒ báo, không lồng prompt.
+            if (CadPick.IsPicking) { error = "Already picking — finish it in the drawing first (Enter = done, Esc = clear)."; return null; }
+            PromptNestedEntityResult r;
+            CadPick.IsPicking = true;
+            try
+            {
+                try { Autodesk.AutoCAD.Internal.Utils.SetFocusToDwgView(); }
+                catch (System.Exception ex) { System.Diagnostics.Debug.WriteLine("[MCG_3DPanel] SetFocusToDwgView: " + ex.Message); }
+                r = doc.Editor.GetNestedEntity(new PromptNestedEntityOptions($"\nPick an object of the {role} block: "));
+            }
+            finally { CadPick.IsPicking = false; }
             if (r.Status != PromptStatus.OK) return null;
             ObjectId[] containers = r.GetContainers();   // trong cùng → ngoài cùng
             if (containers.Length == 0 || containers[containers.Length - 1] != panelRef)
