@@ -27,7 +27,7 @@ namespace MCG_3DPanel.Services.PlanView
             var e = PlateGeometry.MainEdges(o, tp);
             bool top = e.LengthOnTop, right = e.WidthOnRight;
             var (l1, l2) = PlateGeometry.OverallLength(o, top);
-            var (w1, w2) = PlateGeometry.OverallWidth(o, right);
+            var (w1, w2) = PlateGeometry.OverallWidth(o, right, SectionRules.MainEdges(input));
             return new List<PvDim>
             {
                 new PvDim
@@ -126,15 +126,29 @@ namespace MCG_3DPanel.Services.PlanView
                 double lo = ends.Min(), hi = ends.Max();
                 double edgeLo = horiz ? edges.Left.At : edges.Bottom.At, edgeHi = horiz ? edges.Right.At : edges.Top.At;
                 double lineX = horiz ? 0 : lineLeft, lineY = horiz ? lineTop : 0;
-                void Ref(double from, double to)
+                // onEdge: điểm cuối lấy trên mép thật ngay tại cạnh đó (cạnh không phải cạnh chính ⇒ góc tấm phía đặt chuỗi không tới được nó).
+                void Ref(double from, double to, bool onEdge = false)
                 {
                     var a = Snap(horiz ? from : row, horiz ? row : from, horiz); var b = Snap(horiz ? to : row, horiz ? row : to, horiz);
+                    if (onEdge)
+                    {
+                        var cut = PlateGeometry.Cut(o, horiz ? 'Y' : 'X', to + (to < from ? Touch : -Touch), tp);
+                        b = horiz ? (to, cut.Hi) : (right ? cut.Hi : cut.Lo, to);
+                    }
                     Add(a.X, a.Y, b.X, b.Y, horiz ? to : lineX, horiz ? lineY : to, horiz, LayerStructure, "(<>)", false);
                 }
                 // Hở ≤ 1 mm giấy (nháp dừng sát cạnh — tờ 17C: 172.3 + 5.6 ⇒ "(<>)" 172.9): kéo đoạn cuối tới cạnh, ghi "(<>)".
-                void End(double at, double edge)
+                void End(double at, double edge, bool low)
                 {
                     if (Math.Abs(at - edge) <= Touch) return;
+                    // Lỗ ngoài cùng nằm NGOÀI cạnh chính (16C: lỗ 14089.9, cạnh dài nhất 10522.6 ⇒ "(3567.3)" đo ngược vào trong tấm):
+                    // đo ra mép thật gần nhất phía ngoài lỗ (14237.4 ⇒ 147.5).
+                    if (low ? at < edge : at > edge)
+                    {
+                        double real = PlateGeometry.EdgeOutside(o, tp, horiz ? 'X' : 'Y', low, at, longest: false);
+                        if (Math.Abs(at - real) > Touch && (low ? real < at : real > at)) Ref(at, real, onEdge: true);
+                        return;
+                    }
                     if (Math.Abs(at - edge) > scale) { Ref(at, edge); return; }
                     double sh = horiz ? shift.dx : shift.dy;
                     var last = chain.Select(d => dimOf[d]).FirstOrDefault(x => Math.Abs((horiz ? x.X1 : x.Y1) - (at + sh)) < Touch || Math.Abs((horiz ? x.X2 : x.Y2) - (at + sh)) < Touch);
@@ -144,8 +158,8 @@ namespace MCG_3DPanel.Services.PlanView
                     else { last.X2 = p.X + shift.dx; last.Y2 = p.Y + shift.dy; }
                     last.TextOverride = "(<>)"; last.Tmove = false;
                 }
-                End(lo, edgeLo);
-                End(hi, edgeHi);
+                End(lo, edgeLo, true);
+                End(hi, edgeHi, false);
             }
             Close(chainH, true);
             Close(chainV, false);

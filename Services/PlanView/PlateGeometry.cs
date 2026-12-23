@@ -12,6 +12,7 @@ namespace MCG_3DPanel.Services.PlanView
     {
         private const double Tol = 1.0;
         private const double GroupTol = 10.0;
+        private const double BumpTol = 30.0;   // gờ sát cạnh chính gãy vẫn tính vào kích thước bao (tờ 16C: 25.6)
 
         /// <summary>Đoạn tấm trên đường cắt: <paramref name="axis"/> 'X' = đường ngang y = <paramref name="at"/> (trả khoảng x),
         /// 'Y' = đường đứng x = <paramref name="at"/> (trả khoảng y). Đường bao rỗng / không cắt ⇒ khung bao <paramref name="box"/>.</summary>
@@ -41,33 +42,51 @@ namespace MCG_3DPanel.Services.PlanView
             if (outline == null || outline.Count < 3)
                 return new Edges { Left = (box.MinX, 0), Right = (box.MaxX, 0), Bottom = (box.MinY, 0), Top = (box.MaxY, 0) };
             double minX = outline.Min(p => p.X), maxX = outline.Max(p => p.X), minY = outline.Min(p => p.Y), maxY = outline.Max(p => p.Y);
-            double mx = (minX + maxX) / 2, my = (minY + maxY) / 2;
-            var vert = new List<(double At, double Len)>(); var hor = new List<(double At, double Len)>();
-            for (int i = 0; i < outline.Count; i++)
+            (double, double) Best(char axis, bool low, double fallback)
             {
-                var a = outline[i]; var b = outline[(i + 1) % outline.Count];
-                double dx = Math.Abs(b.X - a.X), dy = Math.Abs(b.Y - a.Y);
-                if (dx <= Tol && dy > Tol) vert.Add(((a.X + b.X) / 2, dy));
-                else if (dy <= Tol && dx > Tol) hor.Add(((a.Y + b.Y) / 2, dx));
-            }
-            // Nhóm: cạnh cách nhau ≤ 10 mm (bậc vát) là 1 cạnh; toạ độ = cạnh NGOÀI CÙNG của nhóm (tờ 17C: đáy −22460.5 / −22465.5 ⇒ 22465.5).
-            (double, double) Best(IEnumerable<(double At, double Len)> segs, double fallback, bool outerIsMin)
-            {
-                var groups = new List<(double Lo, double Hi, double Len)>();
-                foreach (var s in segs.OrderBy(s => s.At))
-                    if (groups.Count > 0 && s.At - groups[groups.Count - 1].Hi <= GroupTol)
-                        groups[groups.Count - 1] = (groups[groups.Count - 1].Lo, s.At, groups[groups.Count - 1].Len + s.Len);
-                    else groups.Add((s.At, s.At, s.Len));
-                if (groups.Count == 0) return (fallback, 0);
-                var g = groups.OrderByDescending(x => x.Len).First();
-                return (outerIsMin ? g.Lo : g.Hi, g.Len);
+                var groups = SideEdges(outline, axis, low);
+                return groups.Count == 0 ? (fallback, 0) : groups.OrderByDescending(x => x.Len).First();
             }
             return new Edges
             {
-                Left = Best(vert.Where(v => v.At < mx), minX, true), Right = Best(vert.Where(v => v.At > mx), maxX, false),
-                Bottom = Best(hor.Where(v => v.At < my), minY, true), Top = Best(hor.Where(v => v.At > my), maxY, false),
+                Left = Best('X', true, minX), Right = Best('X', false, maxX), Bottom = Best('Y', true, minY), Top = Best('Y', false, maxY),
                 MinX = minX, MaxX = maxX, MinY = minY, MaxY = maxY,
             };
+        }
+
+        /// <summary>Các cạnh song song trục ở nửa thấp / cao của khung bao, xếp theo toạ độ. <paramref name="axis"/> 'X' = cạnh đứng (toạ độ x),
+        /// 'Y' = cạnh ngang. Cạnh cách nhau ≤ 10 mm (bậc vát) là 1 cạnh; toạ độ = cạnh NGOÀI CÙNG của nhóm (tờ 17C: đáy −22460.5 / −22465.5 ⇒ 22465.5).</summary>
+        private static List<(double At, double Len)> SideEdges(IReadOnlyList<(double X, double Y)> outline, char axis, bool low)
+        {
+            bool isX = axis == 'X';
+            double Across((double X, double Y) p) => isX ? p.X : p.Y;
+            double Along((double X, double Y) p) => isX ? p.Y : p.X;
+            double mid = (outline.Min(Across) + outline.Max(Across)) / 2;
+            var segs = new List<(double At, double Len)>();
+            for (int i = 0; i < outline.Count; i++)
+            {
+                var a = outline[i]; var b = outline[(i + 1) % outline.Count];
+                double at = (Across(a) + Across(b)) / 2, len = Math.Abs(Along(b) - Along(a));
+                if (Math.Abs(Across(b) - Across(a)) <= Tol && len > Tol && (low ? at < mid : at > mid)) segs.Add((at, len));
+            }
+            var groups = new List<(double Lo, double Hi, double Len)>();
+            foreach (var s in segs.OrderBy(s => s.At))
+                if (groups.Count > 0 && s.At - groups[groups.Count - 1].Hi <= GroupTol)
+                    groups[groups.Count - 1] = (groups[groups.Count - 1].Lo, s.At, groups[groups.Count - 1].Len + s.Len);
+                else groups.Add((s.At, s.At, s.Len));
+            return groups.Select(g => (low ? g.Lo : g.Hi, g.Len)).ToList();
+        }
+
+        /// <summary>Cạnh tấm nằm ngoài toạ độ <paramref name="at"/> ở phía <paramref name="low"/>: cạnh DÀI nhất (<paramref name="longest"/>)
+        /// hoặc GẦN nhất; không có ⇒ khung bao <paramref name="box"/>.</summary>
+        public static double EdgeOutside(IReadOnlyList<(double X, double Y)> outline, (double MinX, double MinY, double MaxX, double MaxY) box,
+            char axis, bool low, double at, bool longest)
+        {
+            var beyond = outline == null || outline.Count < 3 ? new List<(double At, double Len)>()
+                       : SideEdges(outline, axis, low).Where(e => low ? e.At <= at : e.At >= at).ToList();
+            if (beyond.Count == 0) return axis == 'X' ? (low ? box.MinX : box.MaxX) : (low ? box.MinY : box.MaxY);
+            if (longest) return beyond.OrderByDescending(e => e.Len).First().At;
+            return low ? beyond.Max(e => e.At) : beyond.Min(e => e.At);
         }
 
         public sealed class Edges
@@ -88,15 +107,39 @@ namespace MCG_3DPanel.Services.PlanView
             return (Pick(outline.Where(p => p.X <= minX + Tol)), Pick(outline.Where(p => p.X >= maxX - Tol)));
         }
 
-        /// <summary>Kích thước bao rộng, đo ở cạnh ngoài cùng phía đặt: từ cạnh chính dưới tới cạnh chính trên, mở rộng tới đỉnh của
-        /// cạnh ngoài cùng nếu nó vượt ra (tờ 17P: tai trái lên 464.9; tờ 17C: bỏ vấu 176.4 vì không nằm trên cạnh phải ngoài cùng).</summary>
-        public static ((double, double) P1, (double, double) P2) OverallWidth(IReadOnlyList<(double X, double Y)> outline, bool right)
+        /// <summary>Kích thước bao rộng, mỗi đầu (dưới / trên) đo tới cạnh ngang ngoài cùng ở NỬA tấm phía đặt kích thước (tai trái 16P 13392.4,
+        /// 17P 464.9 — không lấy tai ở nửa kia 500.8). Đầu có cạnh chính GÃY (&lt; 50 % chiều dài tấm) ⇒ đo tới cạnh chính + gờ ≤ 30 mm sát nó
+        /// (tờ 17C: 22465.5, bỏ vấu 22871.6; tờ 16C: 14237 + 25.6 ⇒ 14263). Điểm đo = đỉnh thật gần phía đặt nhất.
+        /// <paramref name="main"/> = cạnh chính đã xét girder (SectionRules.MainEdges); null ⇒ tính từ đường bao.</summary>
+        public static ((double, double) P1, (double, double) P2) OverallWidth(IReadOnlyList<(double X, double Y)> outline, bool right, Edges main = null)
         {
-            var e = MainEdges(outline);
-            double x = right ? e.MaxX : e.MinX;
-            var side = outline.Where(p => Math.Abs(p.X - x) <= Tol).ToList();
-            double lo = Math.Min(e.Bottom.At, side.Min(p => p.Y)), hi = Math.Max(e.Top.At, side.Max(p => p.Y));
-            return ((x, lo), (x, hi));
+            var e = main ?? MainEdges(outline);
+            double midX = (e.MinX + e.MaxX) / 2;
+            double End((double At, double Len) edge, bool low)
+            {
+                double Farther(double a, double b) => low ? Math.Min(a, b) : Math.Max(a, b);
+                double at = edge.At;
+                if (edge.Len < PlanViewLayout.BrokenEdge * (e.MaxX - e.MinX))
+                {
+                    foreach (var s in SideEdges(outline, 'Y', low).OrderBy(s => Math.Abs(s.At - edge.At)))
+                        if (Math.Abs(s.At - at) <= BumpTol) at = Farther(at, s.At);
+                    return at;
+                }
+                for (int i = 0; i < outline.Count; i++)
+                {
+                    var a = outline[i]; var b = outline[(i + 1) % outline.Count];
+                    double x = (a.X + b.X) / 2;
+                    if (Math.Abs(b.Y - a.Y) <= Tol && Math.Abs(b.X - a.X) > Tol && (right ? x >= midX : x <= midX)) at = Farther(at, (a.Y + b.Y) / 2);
+                }
+                return at;
+            }
+            (double, double) Point(double y)
+            {
+                var on = outline.Where(p => Math.Abs(p.Y - y) <= Tol).ToList();
+                if (on.Count == 0) return (right ? e.MaxX : e.MinX, y);
+                return (right ? on.Max(p => p.X) : on.Min(p => p.X), y);
+            }
+            return (Point(End(e.Bottom, true)), Point(End(e.Top, false)));
         }
         /// <summary>Điểm nằm trên cạnh đường bao (≤ 1 mm).</summary>
         public static bool OnOutline(IReadOnlyList<(double X, double Y)> outline, double x, double y)

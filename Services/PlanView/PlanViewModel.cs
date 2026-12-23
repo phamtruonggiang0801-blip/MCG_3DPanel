@@ -115,6 +115,8 @@ namespace MCG_3DPanel.Services.PlanView
         public List<PvInsert> Profiles { get; } = new List<PvInsert>();
         public List<PvInsert> ThkSymbols { get; } = new List<PvInsert>();
         public List<PvDim> Dims { get; } = new List<PvDim>();
+        /// <summary>Câu báo khi tấm bị kéo ra tai để phủ thanh còn trong tab Naming (kỹ sư 2026-12-23); "" = không kéo.</summary>
+        public string ExtensionNote { get; set; } = "";
     }
 
     /// <summary>Toàn bộ nội dung tờ Plan View tool sẽ vẽ.</summary>

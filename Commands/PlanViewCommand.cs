@@ -163,7 +163,8 @@ namespace MCG_3DPanel.Commands
                 if (blocks.Drawn.Count > 0) added += " Drew blocks: " + string.Join(", ", blocks.Drawn) + ".";
                 if (addedTables.Count > 0) added += " New with the blocks: " + string.Join(", ", addedTables) + ".";
                 string fit = PlanViewModel.OverflowWarning(model.Overflow, model.OverflowSide, sheet.Scale);
-                return $"Plan View ({model.Layout} spacing): {labels} labels, {dims} dimensions, sections X-X / Y-Y.{added}{fit} {Path.GetFileName(path)} is not saved.";
+                string extended = string.Concat(model.Sections.Select(x => x.ExtensionNote));
+                return $"Plan View ({model.Layout} spacing): {labels} labels, {dims} dimensions, sections X-X / Y-Y.{extended}{added}{fit} {Path.GetFileName(path)} is not saved.";
             }
         }
 
