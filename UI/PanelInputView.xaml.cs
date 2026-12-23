@@ -81,7 +81,13 @@ namespace MCG_3DPanel.UI
                 if (hp != null) CmbHpSpec.SelectedItem = hp;
                 else { CmbHpSpec.SelectedItem = null; SetStatus($"HP size {MCG_3DPanel.Models.PanelInput.FormatSpec(inp.HpSpec)} of this panel is not in the standard list — choose one before rebuilding.", error: true); }
             }
-            catch (System.Exception ex) { Debug.WriteLine("[MCG_3DPanel] ShowPanel: " + ex.Message); }
+            catch (System.Exception ex)
+            {
+                // Không im lặng (checklist D): nút có thể đã là "Rebuild 3D" trong khi ô còn số cũ ⇒ báo để kiểm trước khi bấm.
+                Debug.WriteLine("[MCG_3DPanel] ShowPanel: " + ex);
+                ForgetShown();
+                SetStatus("The saved values of this panel could not be shown (" + ex.Message + ") — check the boxes before Rebuild 3D.", error: true);
+            }
         }
 
         // Panel + giá trị đã lưu đang hiện trên các ô (xem ShowPanel).
@@ -99,6 +105,8 @@ namespace MCG_3DPanel.UI
             // Build đổi document giữa chừng: không để exception nào thoát khỏi handler (AutoCAD sẽ chết).
             try
             {
+                string busy = Remote3DSession.Busy(AcadApp.DocumentManager.MdiActiveDocument);
+                if (busy != null) { SetStatus(busy, error: true); return; }
                 if (IsRebuildMode) RunRebuildFromInput(); else RunBuildFromInput();
             }
             catch (System.Exception ex)

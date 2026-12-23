@@ -125,9 +125,9 @@ namespace MCG_3DPanel.Services.Builders
                 // 7D-17C (`38DDC`) — bật Closed mà KHÔNG xoá đỉnh trùng vẫn lỗi `eInvalidInput` y hệt.
                 if (clone is Polyline plClone && !plClone.Closed)
                 {
-                    int n = plClone.NumberOfVertices;
-                    if (n >= 3 && plClone.GetPoint2dAt(0).GetDistanceTo(plClone.GetPoint2dAt(n - 1)) <= 1e-3)
-                        plClone.RemoveVertexAt(n - 1);
+                    // Cùng luật với PartCollector: biên hở 0.8 mm (7D-14P) có đỉnh cuối vẽ lố qua đỉnh đầu — giữ lại thì cạnh khép chồng cạnh đầu.
+                    if (Classify.PartCollector.IsVisuallyClosed(plClone))
+                        plClone.RemoveVertexAt(plClone.NumberOfVertices - 1);
                     plClone.Closed = true;
                 }
 

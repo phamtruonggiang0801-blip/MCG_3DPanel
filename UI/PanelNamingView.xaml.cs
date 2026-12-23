@@ -371,7 +371,7 @@ namespace MCG_3DPanel.UI
             string why = sel.Count < 2 ? "Select two or more rows to merge."
                 : sel.Select(r => r.PanelData).Distinct().Count() > 1 ? "The selected rows belong to different panels."
                 : sel.Select(r => (r.Line.Kind, r.Line.Dir)).Distinct().Count() > 1 ? "Only lines of the same kind and direction can be merged."
-                : sel.Any(r => !InActiveDrawing(r)) ? "These rows are in another drawing."
+                : sel.Any(r => !InActiveDrawing(r)) ? OtherDrawingText(sel.First(r => !InActiveDrawing(r)))
                 : null;
             MnuMerge.IsEnabled = why == null;
             MnuMerge.ToolTip = why ?? "Combine the selected lines into one line with one name and one number; the others renumber";
@@ -420,12 +420,14 @@ namespace MCG_3DPanel.UI
             var doc = AcadApp.DocumentManager.MdiActiveDocument;
             // Bản 2D bị khoá (lệch file 3D / file 3D đang mở) ⇒ không sửa; OtherDrawingText nêu lý do.
             if (r?.PanelData?.Build?.Remote?.Locked == true) return false;
+            if (MCG_3DPanel.Commands.Remote3DSession.Busy(doc) != null) return false;   // lệnh đang dở ⇒ ghi lúc này sẽ mất
             return doc != null && r?.PanelData?.Db != null && r.PanelData.Db == doc.Database;
         }
 
         private static string OtherDrawingText(NamingRow r)
             => r?.PanelData?.Build?.Remote?.Locked == true ? r.PanelData.Build.Remote.LockReason
-             : $"Panel {r?.Panel} is in drawing {DrawingName(r?.PanelData?.Db)} — switch to it to rename.";
+             : MCG_3DPanel.Commands.Remote3DSession.Busy(AcadApp.DocumentManager.MdiActiveDocument)
+             ?? $"Panel {r?.Panel} is in drawing {DrawingName(r?.PanelData?.Db)} — switch to it to rename.";
 
         private static string DrawingName(Database db)
         {
@@ -662,9 +664,9 @@ namespace MCG_3DPanel.UI
         {
             if (rows.Count == 0) { SetStatus("Nothing to copy — run Build 3D first.", error: true); return; }
             var sb = new StringBuilder();
-            sb.AppendLine("Panel\tName\tSize\tKind");
+            sb.AppendLine(NamingCopy.Header);
             foreach (var r in rows)
-                sb.AppendLine(string.Join("\t", r.Panel, r.Name, r.Spec, r.KindText));
+                sb.AppendLine(NamingCopy.Row(r.Panel, r.Name, r.Spec, r.Length, r.KindText));
             try
             {
                 Clipboard.SetText(sb.ToString());

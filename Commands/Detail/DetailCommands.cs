@@ -10,7 +10,6 @@ using Autodesk.AutoCAD.Runtime;
 using MCG_3DPanel.Services.Classify;
 using MCG_3DPanel.Services.Detail;
 
-[assembly: CommandClass(typeof(MCG_3DPanel.Commands.Detail.DetailCommands))]
 
 namespace MCG_3DPanel.Commands.Detail
 {
@@ -19,21 +18,60 @@ namespace MCG_3DPanel.Commands.Detail
     /// Esc ở bất kỳ bước nào / lỗi ⇒ không để lại gì.</summary>
     public class DetailCommands
     {
-        public const string PlanCommand = "MCG_DetailPlan", ViewCommand = "MCG_DetailView", SectionCommand = "MCG_DetailSection",
-                            UpdateCommand = "MCG_DetailUpdate";
+        const string UpdateUndoName = "MCG_DetailUpdate";   // nhãn bước Undo, KHÔNG phải lệnh
         const string LabelLayer = "Mechanical-AM_5";   // Leader Note trên mẫu: AM_5
         const double LabelHeight = 150, LabelGap = 50, LabelLift = 40, LabelCharWidth = 0.6, PlanScale = 50;   // đo Leader Note mẫu
-        const short LabelColor = 2;
 
         public static event Action<string, bool> Finished;
 
-        /// <summary>Gọi từ palette: chạy lệnh trong ngữ cảnh lệnh của document đang active. Chỉ nhận đúng tên lệnh Detail.</summary>
-        public static void Request(string command)
+        // Gọi từ palette. Plan / View / Section hỏi điểm ⇒ chạy trong lệnh MCG_3DPanel, nhận phần đang chọn sẵn.
+        public static void RequestPlan() => Request(() => Run("Detail Plan", doc => Create(doc, false)));
+        public static void RequestView() => Request(() => Run("Detail View", doc => Create(doc, true)));
+        public static void RequestSection() => Request(() => Run("Section Detail", CreateSection));
+
+        static void Request(Action work)
         {
             Document doc = Application.DocumentManager.MdiActiveDocument;
-            if (doc == null || !DetailCommandRules.IsCommand(command)) return;
-            doc.SendStringToExecute(command.Trim() + " ", true, false, false);
+            if (doc == null) return;
+            string busy = MainCommand.Refusal(doc);
+            if (busy != null) { Finish(busy, true); return; }
+            MainCommand.Send(doc, work, keepSelection: true);
         }
+
+        /// <summary>Nút Update Details: không hỏi điểm ⇒ chạy thẳng (<see cref="RunUpdate"/>).</summary>
+        public static void RequestUpdate()
+        {
+            Document doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            string busy = PanelCommands.IsBuilding || UpdateChain.Running ? "A build or update is running — try again when it finishes."
+                                                                          : MainCommand.Refusal(doc);
+            if (busy != null) { Finish(busy, true); return; }
+            RunUpdate(doc);
+        }
+
+        /// <summary>Update Details chạy THẲNG từ ngữ cảnh ứng dụng (Update Drawing), khoá bản 2D như Plan View. KHÔNG xếp chuỗi lệnh vào
+        /// hàng đợi: trong lúc chờ, lệnh khác chen vào được ⇒ AutoCAD sập trong lõi (2026-12-23, 2 lần, lúc hộp xác nhận mở).</summary>
+        public static void RunUpdate(Document doc)
+        {
+            try
+            {
+                using (doc.LockDocument(DocumentLockMode.Write, UpdateUndoName, UpdateUndoName, false))
+                    Run("Update Details", UpdateDetails, "Nothing was changed.");
+            }
+            catch (System.Exception ex) { Finish("Update Details could not start: " + ex.Message, true); }
+        }
+
+        /// <summary>Hộp hỏi có chủ là cửa sổ AutoCAD: khi hộp mở, AutoCAD không nhận bấm / gõ (hộp không chủ thì vẫn nhận).</summary>
+        static bool Ask(string question, string what, bool yesNo)
+        {
+            const uint OkCancel = 0x1, YesNo = 0x4, Question = 0x20, Warning = 0x30, SecondDefault = 0x100;
+            const int IdOk = 1, IdYes = 6;
+            int r = MessageBoxW(Application.MainWindow.Handle, question, what, (yesNo ? YesNo | Warning : OkCancel | Question) | SecondDefault);
+            return r == (yesNo ? IdYes : IdOk);
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern int MessageBoxW(IntPtr owner, string text, string caption, uint type);
 
         /// <summary>Kiểm rẻ cho menu palette (bản vẽ <paramref name="doc"/> đang active): có reference *_Assy trong Model Space mà thư mục
         /// của bản vẽ có file &lt;panel&gt;_3D*.dwg; <paramref name="hasDetail"/> = có block / reference mang bản ghi MCG3D_DETAIL.
@@ -64,18 +102,6 @@ namespace MCG_3DPanel.Commands.Detail
             }
             return found;
         }
-
-        [CommandMethod(PlanCommand, CommandFlags.Modal | CommandFlags.UsePickSet)]
-        public void DetailPlan() => Run("Detail Plan", doc => Create(doc, false));
-
-        [CommandMethod(ViewCommand, CommandFlags.Modal | CommandFlags.UsePickSet)]
-        public void DetailView() => Run("Detail View", doc => Create(doc, true));
-
-        [CommandMethod(SectionCommand, CommandFlags.Modal | CommandFlags.UsePickSet)]
-        public void DetailSection() => Run("Section Detail", CreateSection);
-
-        [CommandMethod(UpdateCommand, CommandFlags.Modal)]
-        public void DetailUpdate() => Run("Update Details", UpdateDetails, "Nothing was changed.");
 
         static void Run(string what, Func<Document, string> create, string nothing = "Nothing was drawn.")
         {
@@ -110,10 +136,6 @@ namespace MCG_3DPanel.Commands.Detail
             Editor ed = doc.Editor;
             Database db = doc.Database;
             DetailRegion region = bnd.Region;
-
-            var missing = DetailWriter.Missing(db);
-            if (missing.Count > 0)
-                throw new StopException($"{what} stopped; the drawing is missing: {string.Join(", ", missing)}. Nothing was drawn.");
 
             // 2. _Assy chứa tâm vùng
             P2 centre = DetailCommandRules.Centre(region);
@@ -150,6 +172,7 @@ namespace MCG_3DPanel.Commands.Detail
                     {
                     using (Transaction tr = db.TransactionManager.StartTransaction())
                     {
+                        DetailWriter.EnsureLayers(tr, db, notes);
                         var assyRef = (BlockReference)tr.GetObject(assyId, OpenMode.ForRead);
                         ObjectId boundaryId = bnd.Existing.IsNull ? AppendBoundary(tr, db, bnd.New) : bnd.Existing;
                         var boundary = (Entity)tr.GetObject(boundaryId, OpenMode.ForWrite, false, true);   // kể cả layer khoá
@@ -180,14 +203,15 @@ namespace MCG_3DPanel.Commands.Detail
 
                         ObjectId btrId = DetailWriter.DefineBlock(tr, db, DetailNaming.DetailBlock(panel, n), ents, rec);
                         // Khung + leader tên hiện trên plan trong lúc kéo-thả block
-                        AddLabel(tr, db, region, labelAt, shown, rec);
+                        AddLabel(tr, db, region, labelAt, shown, rec, notes);
                         DetailWriter.Tag(boundary, rec);
                         tr.TransactionManager.QueueForGraphicsFlush();
                         doc.TransactionManager.FlushGraphics();
                         if (!DetailWriter.Place(ed, tr, btrId, scale, $"Insertion point of {shown}:", out BlockReference br))
                             throw new StopException(cancelled);   // tr chưa commit ⇒ huỷ block, khung vẽ mới, leader, RegApp…
                         DetailWriter.Tag(br, rec);
-                        DetailWriter.AddTitle(tr, br, title);
+                        double? low = DetailAnnotator.Draw(tr, br, DetailAnnotator.PlanInput(result, top.Loops, region, centre, scale), null, notes);
+                        DetailWriter.AddTitle(tr, br, title, TitleGap(br, low));
                         tr.Commit();
                     }
                     });
@@ -200,6 +224,15 @@ namespace MCG_3DPanel.Commands.Detail
                 string tail = DetailCommandRules.Notes(notes);
                 return $"{shown} created from {file3D}." + (tail.Length > 0 ? " " + tail : "");
             }
+        }
+
+        /// <summary>Khoảng từ đáy hình tới tiêu đề: 150, thêm phần kích thước / ghi chú nằm dưới hình.</summary>
+        static double TitleGap(BlockReference br, double? low)
+        {
+            const double gap = 150, clear = 60;
+            if (low == null) return gap;
+            try { return Math.Max(gap, br.GeometricExtents.MinPoint.Y - low.Value + clear); }
+            catch (Autodesk.AutoCAD.Runtime.Exception) { return gap; }
         }
 
         /// <summary>Mở file 3D của panel + kiểm 3D cũ (hỏi Yes/No). Huỷ ⇒ <see cref="StopException"/>; ghi chú 3D cũ vào
@@ -226,9 +259,7 @@ namespace MCG_3DPanel.Commands.Detail
             string question = DetailCommandRules.StaleQuestion(src.Stale, file3D, panel);
             if (question != null)
             {
-                var answer = System.Windows.MessageBox.Show(question, what, System.Windows.MessageBoxButton.YesNo,
-                    System.Windows.MessageBoxImage.Warning, System.Windows.MessageBoxResult.No);
-                if (answer != System.Windows.MessageBoxResult.Yes) throw new StopException(cancelled);
+                if (!Ask(question, what, yesNo: true)) throw new StopException(cancelled);
                 notes.Add(DetailCommandRules.StaleNote(src.Stale, file3D));
             }
             return file3D;
@@ -248,10 +279,6 @@ namespace MCG_3DPanel.Commands.Detail
             // 1. Reference DET của Detail Plan
             ObjectId detRefId = PickDetailPlan(ed, out DetailRecord det, out DetailRegion region);
             if (detRefId.IsNull) throw new StopException(cancelled);
-
-            var missing = DetailWriter.Missing(db);
-            if (missing.Count > 0)
-                throw new StopException($"{what} stopped; the drawing is missing: {string.Join(", ", missing)}. Nothing was drawn.");
 
             string panel = det.Panel;
             int n = det.Number;
@@ -284,6 +311,7 @@ namespace MCG_3DPanel.Commands.Detail
                         // 6. MỘT transaction: không commit (Esc / lỗi) ⇒ huỷ hết, kể cả ký hiệu đã thêm vào block DET
                         using (Transaction tr = db.TransactionManager.StartTransaction())
                         {
+                            DetailWriter.EnsureLayers(tr, db, notes);
                             var detRef = (BlockReference)tr.GetObject(detRefId, OpenMode.ForRead);
                             var rec = new DetailRecord
                             {
@@ -305,7 +333,7 @@ namespace MCG_3DPanel.Commands.Detail
 
                             // Ký hiệu nA trong block DET (toạ độ cục bộ = plan − gốc DET)
                             var marks = DetailComposer.SectionMarks(f, n, letter, new P2(det.BaseX, det.BaseY),
-                                DetailComposer.ContentExtents(tr, detRef.BlockTableRecord));
+                                DetailComposer.ContentExtents(tr, detRef.BlockTableRecord), DetailComposer.MarkExtents(tr, detRef.BlockTableRecord));
                             DetailWriter.AddToBlock(tr, detRef.BlockTableRecord, marks, rec);
 
                             List<Entity> ents = DetailComposer.SectionEntities(result, f, out P2 basePt);
@@ -317,7 +345,9 @@ namespace MCG_3DPanel.Commands.Detail
                             if (!DetailWriter.Place(ed, tr, btrId, 1, $"Insertion point of {title}:", out BlockReference br))
                                 throw new StopException(cancelled);   // tr chưa commit ⇒ huỷ ký hiệu + block section
                             DetailWriter.Tag(br, rec);
-                            DetailWriter.AddTitle(tr, br, title);
+                            double? low = DetailAnnotator.Draw(tr, br, DetailAnnotator.SectionInput(result, f, basePt),
+                                DetailAnnotator.Known(detRef), notes);
+                            DetailWriter.AddTitle(tr, br, title, TitleGap(br, low));
                             tr.Commit();
                         }
                         // Sau khi ghi: SectionEntities cũng đẩy cảnh báo (thiếu amzigzag) vào result.Warnings
@@ -656,7 +686,8 @@ namespace MCG_3DPanel.Commands.Detail
             public TextRole Role;
         }
 
-        /// <summary>Label = chữ tên trên plan (MText Leader Note / DBText cũ), Leader = leader của nó (dời cùng), Title = tiêu đề.</summary>
+        /// <summary>Leader = Leader Note mang tên detail trên plan (hoặc leader của nhãn kiểu cũ), Label = chữ rời của nhãn kiểu cũ,
+        /// Title = tiêu đề.</summary>
         enum TextRole { Label, Leader, Title }
 
         /// <summary>Update Details: dựng lại nội dung mọi block Detail (Plan / View / Section) do tool tạo từ file 3D hiện tại và
@@ -675,10 +706,6 @@ namespace MCG_3DPanel.Commands.Detail
             var sectionRecs = new List<DetailRecord>();
             Collect(db, items, texts, sectionRecs);
             if (items.Count == 0) throw new StopException("There are no details made by the tool in this drawing. " + nothing);
-
-            var missing = DetailWriter.Missing(db);
-            if (missing.Count > 0)
-                throw new StopException($"{what} stopped; the drawing is missing: {string.Join(", ", missing)}. {nothing}");
 
             var notes = new List<string>();
             var sources = new Dictionary<string, Detail3DSource>(StringComparer.Ordinal);
@@ -735,10 +762,7 @@ namespace MCG_3DPanel.Commands.Detail
                     throw new StopException("No detail could be updated. " + DetailCommandRules.Notes(notes) + " " + nothing);
 
                 // 3. Xác nhận
-                var answer = System.Windows.MessageBox.Show(DetailUpdateRules.ConfirmQuestion(items.Count), what,
-                    System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Question,
-                    System.Windows.MessageBoxResult.Cancel);
-                if (answer != System.Windows.MessageBoxResult.OK) throw new StopException(cancelled);
+                if (!Ask(DetailUpdateRules.ConfirmQuestion(items.Count), what, yesNo: false)) throw new StopException(cancelled);
 
                 var changed = new List<string>();
                 try
@@ -768,22 +792,22 @@ namespace MCG_3DPanel.Commands.Detail
                     {
                         using (Transaction tr = db.TransactionManager.StartTransaction())
                         {
+                            DetailWriter.EnsureLayers(tr, db, notes);
+                            var ann = DetailAnnotator.Collect(tr, db);
                             foreach (var i in items)
                             {
                                 bool diff = i.Rec.Kind == DetailKind.Section
                                     ? RebuildSection(tr, db, i)
                                     : RebuildPlan(tr, db, i, items, sectionRecs);
-                                if (diff) changed.Add(DetailUpdateRules.DisplayName(i.Rec));
                                 RetagTexts(tr, i, texts);
+                                diff |= UpdateAnnotation(tr, i, items, ann, notes);
+                                if (diff) changed.Add(DetailUpdateRules.DisplayName(i.Rec));
                             }
                             tr.Commit();
                         }
                         // Sau khi ghi: PlanEntities / SectionEntities cũng đẩy cảnh báo (thiếu amzigzag) vào Warnings
-                        foreach (var i in items)
-                        {
-                            if (i.Result != null) notes.AddRange(i.Result.Warnings);
-                            if (i.Top != null) notes.AddRange(i.Top.Warnings);
-                        }
+                        notes.AddRange(DetailUpdateRules.Grouped(items.SelectMany(i => (i.Result?.Warnings ?? new List<string>())
+                            .Concat(i.Top?.Warnings ?? new List<string>()).Select(w => (DetailUpdateRules.DisplayName(i.Rec), w)))));
                     });
                 }
                 finally
@@ -842,9 +866,9 @@ namespace MCG_3DPanel.Commands.Detail
                         bool label = string.Equals(m.Layer, LabelLayer, StringComparison.OrdinalIgnoreCase);
                         if (rec != null) texts.Add(new TaggedText { Id = id, Rec = rec, Role = label ? TextRole.Label : TextRole.Title });
                     }
-                    else if (o is Leader ld)
+                    else if (o is Leader || MechNote.Is(o))   // Leader = nhãn kiểu cũ (leader + chữ rời)
                     {
-                        DetailRecord rec = DetailWriter.Read(ld);
+                        DetailRecord rec = DetailWriter.Read(o);
                         if (rec != null) texts.Add(new TaggedText { Id = id, Rec = rec, Role = TextRole.Leader });
                     }
                 }
@@ -914,7 +938,7 @@ namespace MCG_3DPanel.Commands.Detail
             {
                 SectionFrame f = SectionFrame.From(P(s.CutA), P(s.CutB), P(s.Side), i.Region, s.Depth);
                 if (f == null) continue;
-                DetailWriter.AddToBlock(tr, i.BtrId, DetailComposer.SectionMarks(f, i.Rec.Number, s.Letter, basePt, content), s);
+                DetailWriter.AddToBlock(tr, i.BtrId, DetailComposer.SectionMarks(f, i.Rec.Number, s.Letter, basePt, content, DetailComposer.MarkExtents(tr, i.BtrId)), s);
             }
             Redraw(tr, btr);
             foreach (ObjectId r in i.Refs) DetailWriter.Tag((DBObject)tr.GetObject(r, OpenMode.ForWrite, false, true), i.New);
@@ -956,6 +980,33 @@ namespace MCG_3DPanel.Commands.Detail
             return DetailUpdateRules.Changed(before, Signature(tr, btr));
         }
 
+        /// <summary>Kích thước + ghi chú tự động của từng reference (sau khi block đã dựng lại; DET trước section ⇒ số "(…)" theo DET mới).</summary>
+        static bool UpdateAnnotation(Transaction tr, UpdateItem i, List<UpdateItem> items, ILookup<string, ObjectId> ann, List<string> notes)
+        {
+            AnnInput input = null;
+            List<string> planKeys = null;
+            var basePt = new P2(i.New.BaseX, i.New.BaseY);
+            if (i.Rec.Kind != DetailKind.Section) input = DetailAnnotator.PlanInput(i.Result, i.Top?.Loops, i.Region, basePt, i.Rec.Scale);
+            else
+            {
+                if (!i.Empty) input = DetailAnnotator.SectionInput(i.Result, i.Frame, basePt);
+                UpdateItem det = items.FirstOrDefault(d => d.Rec.Kind == DetailKind.Plan && d.Rec.Number == i.Rec.Number && d.Rec.Panel == i.Rec.Panel);
+                if (det != null)
+                    planKeys = det.Refs.Select(r => DetailAnnotator.Known((BlockReference)tr.GetObject(r, OpenMode.ForRead))).FirstOrDefault(k => k != null);
+            }
+            bool diff = false;
+            foreach (ObjectId r in i.Refs)
+            {
+                var br = (BlockReference)tr.GetObject(r, OpenMode.ForWrite, false, true);
+                diff |= DetailAnnotator.Update(tr, br, input, planKeys, ann[br.Handle.ToString()], notes);
+            }
+            return diff;
+        }
+
+        static P2? LabelTip(DBObject o) =>
+            o is Leader l ? new P2(l.VertexAt(0).X, l.VertexAt(0).Y)
+            : MechNote.Points((Entity)o, out P2 head, out _, out _) ? head : (P2?)null;
+
         /// <summary>Tiêu đề (block DETAIL TITLE / MText cũ): chỉ cập nhật bản ghi. Leader Note (leader + chữ): dời theo góc biên mà mũi
         /// tên đang chỉ (nhãn DBText cũ không có leader ⇒ theo góc trên-phải) + cập nhật bản ghi.</summary>
         static void RetagTexts(Transaction tr, UpdateItem i, List<TaggedText> texts)
@@ -965,11 +1016,8 @@ namespace MCG_3DPanel.Commands.Detail
             if (i.OldRegion != null)
             {
                 var leader = mine.FirstOrDefault(t => t.Role == TextRole.Leader);
-                if (leader != null)
-                {
-                    Point3d head = ((Leader)tr.GetObject(leader.Id, OpenMode.ForRead, false, true)).VertexAt(0);
-                    d = DetailUpdateRules.LabelShift(i.OldRegion, i.Region, new P2(head.X, head.Y));
-                }
+                if (leader != null && LabelTip(tr.GetObject(leader.Id, OpenMode.ForRead, false, true)) is P2 head)
+                    d = DetailUpdateRules.LabelShift(i.OldRegion, i.Region, head);
                 else d = DetailUpdateRules.LabelShift(i.OldRegion, i.Region, LabelGap);
             }
             foreach (var t in mine)
@@ -1171,12 +1219,12 @@ namespace MCG_3DPanel.Commands.Detail
 
         // ─── Tìm panel / file / tên ────────────────────────────────────────────
 
-        /// <summary>Reference *_Assy trong Model Space có khung bao chứa <paramref name="p"/>; nhiều ⇒ khung nhỏ nhất.</summary>
+        /// <summary>Reference *_Assy trong Model Space có khung bao chứa <paramref name="p"/>; nhiều (khung bao chồng nhau) ⇒ panel có Top Plate
+        /// tại p, xem <see cref="PanelPickRules"/>.</summary>
         static ObjectId FindAssy(Database db, P2 p, out string name)
         {
             name = null;
-            ObjectId best = ObjectId.Null;
-            double bestArea = double.MaxValue;
+            var found = new List<(ObjectId Id, string Name, double Area)>();
             using (Transaction tr = db.TransactionManager.StartOpenCloseTransaction())
             {
                 var ms = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(db), OpenMode.ForRead);
@@ -1190,11 +1238,46 @@ namespace MCG_3DPanel.Commands.Detail
                     catch (Autodesk.AutoCAD.Runtime.Exception) { continue; }
                     if (p.X < ext.MinPoint.X || p.X > ext.MaxPoint.X || p.Y < ext.MinPoint.Y || p.Y > ext.MaxPoint.Y) continue;
                     double area = (ext.MaxPoint.X - ext.MinPoint.X) * (ext.MaxPoint.Y - ext.MinPoint.Y);
-                    if (area < bestArea) { bestArea = area; best = id; name = n; }
+                    found.Add((id, n, area));
                 }
+                // Một panel ⇒ khỏi đọc viền
+                int pick = found.Count == 1 ? 0 : PanelPickRules.Choose(p, found.Select(f => (TopPlateLoop(tr, f.Id, f.Name), f.Area)).ToList());
                 tr.Commit();
+                if (pick < 0) return ObjectId.Null;
+                name = found[pick].Name;
+                return found[pick].Id;
             }
-            return best;
+        }
+
+        /// <summary>Viền Top Plate trên bản 2D (WCS): polyline kín lớn nhất trong block vai trò Top Plate. Không đọc được ⇒ null.</summary>
+        static IList<P2> TopPlateLoop(Transaction tr, ObjectId assyId, string assyName)
+        {
+            try
+            {
+                var assy = (BlockReference)tr.GetObject(assyId, OpenMode.ForRead);
+                var node = RoleLocator.Find(RoleLocator.Walk(tr, assy.BlockTableRecord), RoleLocator.Read(tr, assy, PanelNames.Panel(assyName)).TopPlate);
+                if (node == null) return null;
+                Matrix3d xf = assy.BlockTransform * node.ToPanel;
+                List<P2> best = null;
+                double bestArea = 0;
+                foreach (ObjectId id in (BlockTableRecord)tr.GetObject(node.BtrId, OpenMode.ForRead))
+                {
+                    if (!(tr.GetObject(id, OpenMode.ForRead) is Polyline pl) || pl.NumberOfVertices < 3) continue;
+                    if (!pl.Closed && !Services.Classify.OutlineClosure.IsClosed(pl.StartPoint.DistanceTo(pl.EndPoint), pl.Length)) continue;
+                    if (pl.Area <= bestArea) continue;
+                    var pts = new List<P2>();
+                    // Cung (bulge): thêm điểm giữa đoạn là đủ để biết điểm nằm trong tấm nào
+                    for (double t = pl.StartParam; t < pl.EndParam - 1e-9; t += 0.5)
+                    {
+                        Point3d q = pl.GetPointAtParameter(t).TransformBy(xf);
+                        pts.Add(new P2(q.X, q.Y));
+                    }
+                    best = pts;
+                    bestArea = pl.Area;
+                }
+                return best;
+            }
+            catch (System.Exception) { return null; }   // viền chỉ để chọn giữa các khung chồng nhau; null ⇒ xếp sau
         }
 
         static List<string> BlockNames(Database db)
@@ -1249,42 +1332,13 @@ namespace MCG_3DPanel.Commands.Detail
 
         // ─── Ghi ───────────────────────────────────────────────────────────────
 
-        /// <summary>Tên detail trên plan như Leader Note của mẫu (AMDTNOTE, dump 2026-11-18): leader AM_5 mũi tên tại góc biên gần
-        /// điểm chọn, gãy tại <paramref name="pick"/>, đoạn ngang đỡ chữ chạy ra xa biên; MText "DET.n" h150 màu 2 trên đoạn ngang.
-        /// Cả hai mang bản ghi MCG3D_DETAIL (Update Details dời theo biên).</summary>
-        static void AddLabel(Transaction tr, Database db, DetailRegion region, P2 pick, string name, DetailRecord rec)
+        /// <summary>Tên detail trên plan = Leader Note như mẫu (<see cref="MechNote"/>), không mũi tên: đầu dẫn tại góc biên gần điểm chọn, gãy tại
+        /// <paramref name="pick"/>, chữ chạy ra xa biên. Mang bản ghi MCG3D_DETAIL (Update Details dời theo biên).</summary>
+        static void AddLabel(Transaction tr, Database db, DetailRegion region, P2 pick, string name, DetailRecord rec, List<string> notes)
         {
-            var ms = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(db), OpenMode.ForWrite);
-            var t = new MText();
-            t.SetDatabaseDefaults(db);
-            t.Contents = name;
-            t.TextHeight = LabelHeight;
-            t.Layer = LabelLayer;
-            t.ColorIndex = LabelColor;
-            var ts = (TextStyleTable)tr.GetObject(db.TextStyleTableId, OpenMode.ForRead);
-            ObjectId style = SymbolTables.Live(ts, "STANDARD");
-            if (!style.IsNull) t.TextStyleId = style;
-            double w;
-            try { w = t.ActualWidth; } catch { w = 0; }
-            if (!(w > 0)) w = LabelCharWidth * LabelHeight * name.Length;
-            var g = DetailCommandRules.LabelLeader(region, pick, w, LabelGap, LabelLift);
-            t.Attachment = AttachmentPoint.BottomLeft;
-            t.Location = new Point3d(g.TextCorner.X, g.TextCorner.Y, 0);
-            ms.AppendEntity(t);
-            tr.AddNewlyCreatedDBObject(t, true);
-            DetailWriter.Tag(t, rec);
-
-            var ld = new Leader();
-            ld.SetDatabaseDefaults(db);
-            foreach (P2 p in new[] { g.Head, g.Elbow, g.End }) ld.AppendVertex(new Point3d(p.X, p.Y, 0));
-            ld.Layer = LabelLayer;
-            var ds = (DimStyleTable)tr.GetObject(db.DimStyleTableId, OpenMode.ForRead);
-            if (SymbolTables.HasLive(ds, "AM_ISO")) ld.DimensionStyle = SymbolTables.Live(ds, "AM_ISO");
-            ld.HasArrowHead = true;
-            ms.AppendEntity(ld);
-            tr.AddNewlyCreatedDBObject(ld, true);
-            ld.Dimscale = PlanScale;   // override SAU khi vào bản vẽ (như Plan View): mũi tên theo tỉ lệ tờ plan 1:50
-            DetailWriter.Tag(ld, rec);
+            var g = DetailCommandRules.LabelLeader(region, pick, 0, LabelGap, LabelLift);
+            foreach (Entity e in MechNote.Place(tr, db, g.Head, g.Elbow, name, g.Left, PlanScale, LabelLayer, notes, arrow: false))
+                DetailWriter.Tag(e, rec);
         }
 
         /// <summary>Hỏi điểm đặt tên detail: leader + chữ đi theo con trỏ (mũi tên vào góc biên gần nhất). Esc ⇒ null.</summary>

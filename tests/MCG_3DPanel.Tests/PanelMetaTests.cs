@@ -52,6 +52,27 @@ namespace MCG_3DPanel.Tests
             Assert.Equal(@"C:\a\7D-17P.dwg", PanelMeta.FromJson(m.ToJson()).SourcePath);
         }
 
+        // BUG-07: mở lại file 3D vẫn chỉ đúng report của lần dựng.
+        [Fact] public void ReportPath_RoundTrips()
+        {
+            var m = new PanelMeta { SourceRefHandle = "1B", SourceBtrHandle = "2C", ReportPath = @"C:\d\MCG_PanelBuild_1.json" };
+            Assert.Equal(@"C:\d\MCG_PanelBuild_1.json", PanelMeta.FromJson(m.ToJson()).ReportPath);
+        }
+
+        [Fact] public void PartCode_RoundTrips_AndIsEmptyInOlderFiles()
+        {
+            var m = PanelMeta.FromJson(new PanelMeta { SourceRefHandle = "1", SourceBtrHandle = "2", Input = new PanelInput(), Solids = { new PanelMetaSolid { Handle = "A", PartCode = "OB1" } } }.ToJson());
+            Assert.Equal("OB1", m.Solids[0].PartCode);
+            var old = PanelMeta.FromJson(m.ToJson().Replace("PartCode", "Unknown"));
+            Assert.Equal("", old.Solids[0].PartCode);
+        }
+
+        [Fact] public void ReportPath_OldOrNull_IsEmpty()
+        {
+            Assert.Equal("", PanelMeta.FromJson("{\"SourceRefHandle\":\"1B\",\"SourceBtrHandle\":\"2C\",\"Input\":{},\"Solids\":[]}").ReportPath);
+            Assert.Equal("", PanelMeta.FromJson("{\"SourceRefHandle\":\"1B\",\"SourceBtrHandle\":\"2C\",\"Input\":{},\"Solids\":[],\"ReportPath\":null}").ReportPath);
+        }
+
         [Theory] [InlineData(null)] [InlineData("")] [InlineData("{bad")] [InlineData("{}")] [InlineData("[]")] [InlineData("{\"Input\":null}")] [InlineData("{\"Solids\":null}")] [InlineData("{\"Solids\":[null]}")]
         public void Meta_Invalid_Null(string json) => Assert.Null(PanelMeta.FromJson(json));
 
@@ -182,6 +203,26 @@ namespace MCG_3DPanel.Tests
         [Fact] public void Refusal_OtherHandle_NoNames()
             => Assert.Equal("A_3D.dwg was built from another 2D block; use New copy.",
                 Panel3DPath.UpdateRefusal("A_3D.dwg", new PanelMeta { SourceRefHandle = "2C" }, "1B", "", ""));
+
+        [Fact]
+        public void OldBackups_KeepsNewestThree_IgnoresOtherFiles()
+        {
+            var files = new[]
+            {
+                @"C:\p\A_3D.20261101_080000.bak", @"C:\p\A_3D.20261104_080000.bak", @"C:\p\A_3D.20261102_080000.bak", @"C:\p\A_3D.20261103_080000.bak",
+                @"C:\p\A_3D.bak", @"C:\p\A_3D.final.bak", @"C:\p\B_3D.20261001_080000.bak", @"C:\p\A_3D_2.20261001_080000.bak",
+            };
+            Assert.Equal(new[] { @"C:\p\A_3D.20261101_080000.bak" }, Panel3DPath.OldBackups(@"C:\p\A_3D.dwg", files, 3));
+            Assert.Empty(Panel3DPath.OldBackups(@"C:\p\A_3D.dwg", files, 4));
+        }
+
+        [Fact]
+        public void Unmatched_ReportsOnlyPartsLostInThisUpdate()
+        {
+            var stored = new[] { "2A1#0", "2A2#0", "2A3#0" };
+            Assert.Equal(1, Panel3DPath.CountUnmatched(stored, new[] { "2A1#0" }, new[] { "2A1#0", "2A2#0" }));   // 2A3 mất từ lần trước
+            Assert.Equal(0, Panel3DPath.CountUnmatched(stored, new[] { "2A1#0" }, new[] { "2A1#0" }));
+        }
 
         [Fact] public void Unmatched_CountsMissingParts() => Assert.Equal(1, Panel3DPath.CountUnmatched(new[] { "1B#0", "2C#1" }, new[] { "1B#0" }));
         [Fact] public void Unmatched_IgnoresGeneratedKeys() => Assert.Equal(0, Panel3DPath.CountUnmatched(new[] { "CollarPlate:x", "HpEndBracketB:y", "1B#0/GirderFlange#0" }, new string[0]));

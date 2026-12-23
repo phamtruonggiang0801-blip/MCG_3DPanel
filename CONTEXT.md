@@ -10,7 +10,7 @@ Quy tắc nhận diện / thông số / định vị: xem skill **`.claude/skill
 
 | Thư mục | Nội dung |
 |---|---|
-| `Commands/` | `PanelCommands.cs` — IExtensionApplication + lệnh `MCG_Build3DPanel`, `MCG_InspectPanel` |
+| `Commands/` | `PanelCommands.cs` — IExtensionApplication, điều phối Build; `MainCommand.cs` — lệnh duy nhất `MCG_3DPanel` |
 | `UI/` | `PaletteManager.cs` (Singleton PaletteSet), `PanelInputView` / `PanelResultView` (2 tab WPF), `PanelStyles.xaml` (style đồng bộ Fitting) |
 | `Services/` | `IInspectorService`/`InspectorService` (duyệt đệ quy block → JSON). Sắp có `ClassificationService`, `Build3DService` |
 | `Models/` | POCO (sắp có: `PartType`, `PanelPart`, `PanelInput`) |
@@ -21,7 +21,7 @@ Quy tắc nhận diện / thông số / định vị: xem skill **`.claude/skill
 
 - AutoCAD 2023 tại `C:\Program Files\Autodesk\AutoCAD 2023\` (ref `AcMgd`, `AcDbMgd`, `AcCoreMgd`, Private=false).
 - Deploy: `deploy.bat` → build → copy bundle vào `%APPDATA%\Autodesk\ApplicationPlugins\MCG_3DPanel.bundle`.
-- Lệnh: `MCG_Build3DPanel` (mở palette), `MCG_InspectPanel` (pick → xuất JSON ra Desktop).
+- Lệnh duy nhất: `MCG_3DPanel` (mở palette). Nút palette chạy qua chính lệnh này (`MainCommand.Send`); KHÔNG thêm `[CommandMethod]` khác.
 
 ## Kế hoạch Phase
 

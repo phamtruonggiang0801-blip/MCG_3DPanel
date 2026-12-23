@@ -9,6 +9,8 @@ namespace MCG_3DPanel.Services.Detail
     /// <summary>Luật vạch mặt cắt AM_8 và hình chữ nhật bao nhỏ nhất.</summary>
     public static class SectionMarkRules
     {
+        const double LengthwiseDeg = 1.0, LengthwiseRatio = 1.5;
+
         /// <summary>Khoảng cách các vạch tính từ một mặt; số vạch = max(1, round(t/6)), chia đều t.</summary>
         public static double[] Offsets(double t)
         {
@@ -21,6 +23,15 @@ namespace MCG_3DPanel.Services.Detail
         /// <summary>Tấm phẳng: lấp đầy ≥95% hình chữ nhật bao và dài ≥ 2× rộng.</summary>
         public static bool IsPlateLike(double area, double width, double length) =>
             area >= 0.95 * width * length && length >= 2 * width;
+
+        /// <summary>Mặt cắt nằm DỌC trong bề dày tấm đứng ⇒ vết cắt là cả mặt tấm; vẽ như tấm nhìn thấy, không vạch AM_8.</summary>
+        public static bool IsLengthwise(P2? footAxis, double footWidth, P2 right, IList<P2> outline)
+        {
+            if (footAxis == null || footWidth <= 0 || outline == null || outline.Count < 3) return false;
+            if (!SectionCurveRules.IsParallel(footAxis.Value, right, LengthwiseDeg)) return false;
+            // Cắt ngang tấm: bề hẹp vết cắt = chiều dày. Tấm nằm (flange): vết cắt mỏng hơn bề rộng footprint. Cả hai không phải cắt dọc.
+            return MinAreaRect(outline).width > LengthwiseRatio * footWidth;
+        }
 
         public static (P2 origin, P2 axis, double width, double length) MinAreaRect(IList<P2> pts)
         {

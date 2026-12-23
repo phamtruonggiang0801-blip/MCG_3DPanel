@@ -90,14 +90,16 @@ namespace MCG_3DPanel.UI
             string report = problem.Select(b => b.ReportPath).FirstOrDefault(p => p != null);
             string where = report != null
                 ? $" — see {System.IO.Path.GetFileName(report)}"
-                : " — run Build 3D again to write a debug report";
+                : "";
             var msg = new List<string>();
             if (bad.Count > 0)
             {
                 string list = string.Join(", ", bad.Take(3)) + (bad.Count > 3 ? $", +{bad.Count - 3} more" : "");
                 msg.Add($"{bad.Count} 2D part{(bad.Count > 1 ? "s" : "")} not built ({list})");
             }
-            if (warn > 0) msg.Add($"{warn} build warning{(warn > 1 ? "s" : "")}");
+            // 1 cảnh báo ⇒ nói luôn nội dung, khỏi mở JSON.
+            if (warn == 1) msg.Add(problem.SelectMany(b => b.Warnings).First());
+            else if (warn > 1) msg.Add($"{warn} build warnings: {problem.SelectMany(b => b.Warnings).First()} …");
             return "⚠ " + string.Join(" · ", msg) + where;
         }
 
@@ -119,6 +121,9 @@ namespace MCG_3DPanel.UI
             else Load(builds);
             if (message != null) SetStatus(message + "  ·  " + TxtStatus.Text, error: true);
         }
+
+        /// <summary>Bảng không có dòng nào.</summary>
+        internal bool IsEmpty => GridResult.Items.Count == 0;
 
         /// <summary>Báo lỗi trên thanh trạng thái (handler của palette không được để lọt exception).</summary>
         public void ShowError(string message) => SetStatus(message, error: true);
@@ -201,7 +206,8 @@ namespace MCG_3DPanel.UI
             _summary = rows.Count == 0
                 ? "No solids in the 3D block."
                 : $"{rows.Count} solids  ·  {Summary(rows)}  ·  {where}"
-                  + (report != null ? $"  ·  debug JSON: {System.IO.Path.GetFileName(report)}" : "");
+                  + (report != null && _notBuilt?.Contains(System.IO.Path.GetFileName(report)) != true
+                      ? $"  ·  debug JSON: {System.IO.Path.GetFileName(report)}" : "");   // tên report đã nằm trong _notBuilt thì thôi (BUG-07)
             if (kept.Any(b => b.Remote != null))
             {
                 // Bản 2D đọc nền file 3D: báo số sửa chờ; bị khoá ⇒ lý do thay thông báo (ux: không để nút sửa im lặng).
@@ -267,20 +273,32 @@ namespace MCG_3DPanel.UI
         }
 
         /// <summary>Lý do không sửa được trên bản 2D (block lệch file 3D / file 3D đang mở) của dòng đầu tiên bị khoá; null = sửa được.</summary>
-        private static string LockedReason(IEnumerable<ResultRow> rows) =>
-            rows?.Select(r => r?.Build?.Remote).FirstOrDefault(x => x != null && x.Locked)?.LockReason;
+        private static string LockedReason(IEnumerable<ResultRow> rows)
+        {
+            var remote = rows?.Select(r => r?.Build?.Remote).Where(x => x != null).ToList();
+            if (remote == null || remote.Count == 0) return null;   // file 3D: rebuild tự chờ lệnh đang chạy xong
+            return remote.FirstOrDefault(x => x.Locked)?.LockReason
+                ?? Commands.Remote3DSession.Busy(Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument);
+        }
 
         /// <summary>Trả control về trạng thái thật (dropdown/toggle/ô đã đổi trên màn hình nhưng KHÔNG lưu) + báo.
         /// Hoãn: đang ở giữa cập nhật binding của chính control đó.</summary>
         private void DeferRevert(string message, List<ResultRow> keepRows = null)
         {
-            var keep = Keys(keepRows ?? Selected);
+            // Chỉ chọn lại dòng của drawing ĐANG MỞ: chọn lại dòng drawing khác ⇒ highlight báo lỗi của nó và đè câu báo này
+            // (test AutoCAD 2026-11-25, checklist A5/E5).
+            var keep = Keys((keepRows ?? Selected).Where(InActiveDrawing));
             Dispatcher.BeginInvoke(new System.Action(() =>
             {
+                // Load đổi vùng chọn ⇒ các lần highlight xếp hàng sau đó trả thanh trạng thái về tóm tắt: giữ câu báo tới khi chúng xong,
+                // không thì người dùng không thấy lý do bị từ chối (thử 2026-12-23).
+                _keepStatus = true;
                 Load(_builds, keep);
                 SetStatus(message, error: true);
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new System.Action(() => _keepStatus = false));
             }));
         }
+        private bool _keepStatus;
 
         private static List<(string panel, string source)> Keys(IEnumerable<ResultRow> rows)
             => rows.Select(r => (r.PanelKey, r.SourceKey ?? r.DeleteKey)).ToList();
@@ -600,7 +618,7 @@ namespace MCG_3DPanel.UI
             int gone = rows.Count - live.Count;
             if (err == null && gone > 0) err = $"{gone} selected row{(gone > 1 ? "s are" : " is")} deleted or no longer exist — not highlighted.";
             if (err != null) SetStatus(err, error: true);
-            else if (_statusIsError && _summary != null) RestoreSummary();   // lỗi cũ không treo mãi — review M1
+            else if (_statusIsError && _summary != null && !_keepStatus) RestoreSummary();   // lỗi cũ không treo mãi — review M1
         }
 
         private void Show(ResultRow row, bool zoom) => Show(new List<ResultRow> { row }, zoom);
@@ -804,10 +822,10 @@ namespace MCG_3DPanel.UI
                 : !hasDetail ? "This drawing has no detail made by the tool yet" : "Redraw every detail from the current 3D file";
         }
 
-        private void MnuDetailPlan_Click(object sender, RoutedEventArgs e) => Commands.Detail.DetailCommands.Request("MCG_DetailPlan ");
-        private void MnuSectionDetail_Click(object sender, RoutedEventArgs e) => Commands.Detail.DetailCommands.Request("MCG_DetailSection ");
-        private void MnuDetailView_Click(object sender, RoutedEventArgs e) => Commands.Detail.DetailCommands.Request("MCG_DetailView ");
-        private void MnuUpdateDetails_Click(object sender, RoutedEventArgs e) => Commands.Detail.DetailCommands.Request("MCG_DetailUpdate ");
+        private void MnuDetailPlan_Click(object sender, RoutedEventArgs e) => Commands.Detail.DetailCommands.RequestPlan();
+        private void MnuSectionDetail_Click(object sender, RoutedEventArgs e) => Commands.Detail.DetailCommands.RequestSection();
+        private void MnuDetailView_Click(object sender, RoutedEventArgs e) => Commands.Detail.DetailCommands.RequestView();
+        private void MnuUpdateDetails_Click(object sender, RoutedEventArgs e) => Commands.Detail.DetailCommands.RequestUpdate();
 
         // ─── Export STEP (mỗi panel 1 file) ───────────────────────────────
 
@@ -821,18 +839,8 @@ namespace MCG_3DPanel.UI
             var kept = _builds.Where(b => b.Kept).ToList();
             if (kept.Count == 0) { SetStatus("Nothing to export — build a panel first.", error: true); return; }
 
-            var doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
-            string dwgDir = null;
-            try { dwgDir = Path.GetDirectoryName(doc?.Name); } catch { }
-            var dlg = new Microsoft.Win32.OpenFolderDialog
-            {
-                Title = "Folder for the STEP files (one file per panel)",
-                InitialDirectory = Directory.Exists(dwgDir) ? dwgDir
-                    : System.Environment.GetFolderPath(System.Environment.SpecialFolder.DesktopDirectory),
-            };
-            if (dlg.ShowDialog() != true) return;
-            SetStatus($"Exporting {kept.Count} panel(s) to STEP…");
-            StepExport.Request(kept, dlg.FolderName);
+            SetStatus("Choose the STEP file in the STEPOUT dialog…");
+            StepExport.Request(kept);
         }
 
         // ─── Copy / Export ────────────────────────────────────────────────

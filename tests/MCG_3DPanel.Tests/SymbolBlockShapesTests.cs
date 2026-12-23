@@ -13,6 +13,23 @@ namespace MCG_3DPanel.Tests
         [InlineData("M.D1")] [InlineData("M.D2")] [InlineData("Measurements_Tolerances vFuture")]
         public void Catalog_HasSheetSymbols(string name) => Assert.True(SymbolBlockShapes.Has(name));
 
+        // Bản vẽ thô có thể chưa có AM_2 (CAS-0062241, 2026-12-23): Detail tự tạo layer thiếu theo chuẩn này
+        [Theory]
+        [InlineData("Mechanical-AM_0", 7, "Continuous", 40)]
+        [InlineData("Mechanical-AM_1", 161, "Continuous", 60)]
+        [InlineData("Mechanical-AM_2", 40, "ACAD_ISO10W100", 70)]
+        [InlineData("Mechanical-AM_4", 3, "Continuous", 25)]
+        [InlineData("Mechanical-AM_5", 3, "Continuous", 25)]
+        [InlineData("Mechanical-AM_7", 4, "AM_ISO08W050", 25)]
+        [InlineData("Mechanical-AM_8", 1, "Continuous", 25)]
+        [InlineData("Mechanical-AM_10", 7, "AM_ISO08W050", 25)]
+        public void Every_layer_a_detail_needs_has_its_company_settings(string name, short color, string linetype, int weight)
+        {
+            var l = SymbolBlockShapes.Layer(name);
+            Assert.NotNull(l);
+            Assert.Equal((color, linetype, weight), ((short)l.Color, l.Linetype, l.LineweightHundredths));
+        }
+
         [Fact] public void Catalog_NotProfilesOrOthers() { Assert.False(SymbolBlockShapes.Has("HP120x6")); Assert.False(SymbolBlockShapes.Has("A1")); }
 
         [Fact] public void Has_ContinuousSymbol()

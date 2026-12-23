@@ -41,6 +41,51 @@ namespace MCG_3DPanel.Services.Detail
             return best;
         }
 
+        /// <summary>Có nét chạy DỌC tại <paramref name="q"/>: cách ≤ tol, lệch hướng ≤ maxDeg, và hình chiếu của q rơi TRONG đoạn —
+        /// nét cắt ngang, hay nét cùng phương bắt đầu ngay sau q, không tính.</summary>
+        public static bool Alongside(P2 q, P2 dir, IEnumerable<IList<P2>> polys, double tol, double maxDeg)
+        {
+            double dl = dir.Length;
+            if (dl < 1e-12) return false;
+            double cosMax = Math.Cos(maxDeg * Math.PI / 180);
+            foreach (var s in polys)
+                for (int i = 1; i < s.Count; i++)
+                {
+                    var ab = s[i] - s[i - 1];
+                    double l = ab.Length;
+                    if (l < 1e-9 || Math.Abs(ab.Dot(dir)) / (l * dl) < cosMax) continue;
+                    double along = (q - s[i - 1]).Dot(ab) / l;
+                    if (along < -1e-3 || along > l + 1e-3) continue;
+                    if (SectionCurveRules.DistanceToSegment(q, s[i - 1], s[i]) <= tol) return true;
+                }
+            return false;
+        }
+
+        /// <summary>Các polyline có khung bao chạm khung bao của <paramref name="pts"/> (nới tol).</summary>
+        public static List<IList<P2>> Near(IList<P2> pts, IEnumerable<IList<P2>> polys, double tol)
+        {
+            var (x0, y0, x1, y1) = Box(pts);
+            var res = new List<IList<P2>>();
+            foreach (var q in polys)
+            {
+                if (q.Count == 0) continue;
+                var (a0, b0, a1, b1) = Box(q);
+                if (a0 <= x1 + tol && a1 >= x0 - tol && b0 <= y1 + tol && b1 >= y0 - tol) res.Add(q);
+            }
+            return res;
+        }
+
+        static (double X0, double Y0, double X1, double Y1) Box(IList<P2> pts)
+        {
+            double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
+            foreach (var p in pts)
+            {
+                x0 = Math.Min(x0, p.X); y0 = Math.Min(y0, p.Y);
+                x1 = Math.Max(x1, p.X); y1 = Math.Max(y1, p.Y);
+            }
+            return (x0, y0, x1, y1);
+        }
+
         /// <summary>Điểm và hướng tiếp tuyến tại độ dài cung <paramref name="s"/> trên polyline (kẹp trong [0, chiều dài]).</summary>
         public static (P2 P, P2 Dir) At(IList<P2> poly, double s)
         {

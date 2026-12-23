@@ -194,6 +194,24 @@ public class DetailComposeRulesTests
     }
 
     [Fact]
+    public void ClearOfMarks_NearlySameCut_SecondMarkMovesOutward()
+    {
+        // 2 đường cắt cách 10 mm: mũi tên + chữ của đường sau phải ra ngoài, không đè đường trước
+        var look = new P2(0, -1);
+        double w = DetailComposeRules.TextWidth("1A", 30);
+        var first = DetailComposeRules.SectionArrows(new P2(0, 0), new P2(1000, 0), look);
+        var taken = System.Linq.Enumerable.ToList(System.Linq.Enumerable.SelectMany(first, m => DetailComposeRules.MarkBoxes(m, w)));
+        var (a, b) = DetailComposeRules.ClearOfMarks(new P2(0, 10), new P2(1000, 10), look, w, taken);
+        Assert.True(a.X < 0 && b.X > 1000);
+        Assert.Equal(10, a.Y, 6);
+        foreach (var m in DetailComposeRules.SectionArrows(a, b, look))
+            foreach (var q in DetailComposeRules.MarkBoxes(m, w))
+                Assert.DoesNotContain(taken, t => q.Min.X < t.Max.X && q.Max.X > t.Min.X && q.Min.Y < t.Max.Y && q.Max.Y > t.Min.Y);
+        // Đường cắt ở xa: giữ nguyên chỗ
+        Assert.Equal((new P2(0, 900), new P2(1000, 900)), DetailComposeRules.ClearOfMarks(new P2(0, 900), new P2(1000, 900), look, w, taken));
+    }
+
+    [Fact]
     public void LabelSpots_CentreFirst_StayInsideFace()
     {
         // mặt vách 10A-10A: x -611.5…215.9, y -180…194; chữ "(10.0)" rộng 144, cao 30
@@ -364,6 +382,9 @@ public class DetailComposeRulesTests
         var cut = new HashSet<string> { "B1" };
         Assert.True(DetailComposeRules.SolidInPlan("Bracket", "B2", cut));    // bracket dưới HP: không bị cắt
         Assert.False(DetailComposeRules.SolidInPlan("Bracket", "B1", cut));   // bracket bị cắt: đường thấy AM_4
+        Assert.True(DetailComposeRules.SolidInPlan("HpEndBracketB", "B3", cut));     // bracket đầu HP: Build ghi loại riêng
+        Assert.True(DetailComposeRules.SolidInPlan("TrippingBracket", "B4", cut));   // bracket B dưới HP
+        Assert.False(DetailComposeRules.SolidInPlan("HpEndBracketB", "B1", cut));
         Assert.False(DetailComposeRules.SolidInPlan("HP", "H1", cut));
         Assert.False(DetailComposeRules.SolidInPlan("Flange", "F1", cut));
         Assert.False(DetailComposeRules.SolidInPlan("Bracket", "", cut));     // không gán được tấm

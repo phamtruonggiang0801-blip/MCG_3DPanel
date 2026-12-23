@@ -105,6 +105,9 @@ namespace MCG_3DPanel.Services.PlanView
             ["Mechanical-AM_6"] = new LayerSpec { Name = "Mechanical-AM_6", Color = 2, Linetype = "Continuous", LineweightHundredths = 35 },
             ["Mechanical-AM_8"] = new LayerSpec { Name = "Mechanical-AM_8", Color = 1, Linetype = "Continuous", LineweightHundredths = 25 },
             ["Mechanical-AM_7"] = new LayerSpec { Name = "Mechanical-AM_7", Color = 4, Linetype = "AM_ISO08W050", LineweightHundredths = 25 },
+            ["Mechanical-AM_1"] = new LayerSpec { Name = "Mechanical-AM_1", Color = 161, Linetype = "Continuous", LineweightHundredths = 60 },
+            ["Mechanical-AM_2"] = new LayerSpec { Name = "Mechanical-AM_2", Color = 40, Linetype = "ACAD_ISO10W100", LineweightHundredths = 70 },
+            ["Mechanical-AM_10"] = new LayerSpec { Name = "Mechanical-AM_10", Color = 7, Linetype = "AM_ISO08W050", LineweightHundredths = 25 },
             ["posb"] = new LayerSpec { Name = "posb", Color = 7, Linetype = "Continuous", LineweightHundredths = -3 },   // ByLineWeightDefault
         };
 

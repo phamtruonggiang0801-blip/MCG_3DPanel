@@ -429,7 +429,8 @@ namespace MCG_3DPanel.Commands
         /// <summary>Có XData MCG3D_DETAIL (Detail Drawing ghi) — Plan View không bao giờ coi là phần vẽ tay.</summary>
         private static bool HasDetailMark(Entity ent)
         {
-            ResultBuffer rb = ent.GetXDataForApplication(MCG_3DPanel.Commands.Detail.DetailWriter.App);
+            ResultBuffer rb = ent.GetXDataForApplication(MCG_3DPanel.Commands.Detail.DetailWriter.App)
+                ?? ent.GetXDataForApplication(MCG_3DPanel.Commands.Detail.DetailAnnotator.App);   // kích thước / ghi chú tự động
             if (rb == null) return false;
             rb.Dispose(); return true;
         }

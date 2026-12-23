@@ -23,15 +23,25 @@ namespace MCG_3DPanel.Services.Corrections
         {
             if (btrId.IsNull || btrId.IsErased) return null;
             var btr = tr.GetObject(btrId, OpenMode.ForRead) as DBObject;
-            if (btr == null || btr.ExtensionDictionary.IsNull) return null;
+            if (btr == null || btr.ExtensionDictionary.IsNull || btr.ExtensionDictionary.IsErased) return null;
             var dict = (DBDictionary)tr.GetObject(btr.ExtensionDictionary, OpenMode.ForRead);
-            if (!dict.Contains(key)) return null;
-            var xr = tr.GetObject(dict.GetAt(key), OpenMode.ForRead) as Xrecord;
+            ObjectId id = Live(dict, key);
+            if (id.IsNull) return null;
+            var xr = tr.GetObject(id, OpenMode.ForRead) as Xrecord;
             if (xr?.Data == null) return null;
             var sb = new StringBuilder();
             foreach (TypedValue tv in xr.Data.AsArray())
                 if (tv.TypeCode == (short)DxfCode.Text) sb.Append(tv.Value as string);
             return sb.ToString();
+        }
+
+        /// <summary>Bản ghi còn sống. Contains vẫn true với bản ghi vừa xoá trong phiên ⇒ GetObject ném eWasErased (2026-12-23: palette trống
+        /// sau Update 3D Model).</summary>
+        private static ObjectId Live(DBDictionary dict, string key)
+        {
+            if (!dict.Contains(key)) return ObjectId.Null;
+            ObjectId id = dict.GetAt(key);
+            return id.IsErased ? ObjectId.Null : id;
         }
 
         /// <summary>Ghi <paramref name="text"/>; null/rỗng ⇒ xoá XRecord.</summary>
@@ -44,17 +54,26 @@ namespace MCG_3DPanel.Services.Corrections
                 obj.CreateExtensionDictionary();
             }
             var dict = (DBDictionary)tr.GetObject(obj.ExtensionDictionary, OpenMode.ForWrite);
+            ObjectId id = Live(dict, key);
             if (string.IsNullOrEmpty(text))
             {
-                if (dict.Contains(key)) tr.GetObject(dict.GetAt(key), OpenMode.ForWrite).Erase();
+                if (id.IsNull) return;
+                tr.GetObject(id, OpenMode.ForWrite).Erase();
+                dict.Remove(key);   // chỉ Erase thì tên còn nằm trong từ điển: lần đọc sau eWasErased, lần SetAt sau hỏng bộ nhớ (AutoCAD sập)
                 return;
             }
             var values = new List<TypedValue>();
             values.AddRange(CorrectionJson.Chunk(text, CHUNK).Select(s => new TypedValue((int)DxfCode.Text, s)));
             var data = new ResultBuffer(values.ToArray());
-            if (dict.Contains(key))
+            if (!id.IsNull)
             {
-                var xr = (Xrecord)tr.GetObject(dict.GetAt(key), OpenMode.ForWrite);
+                var xr = (Xrecord)tr.GetObject(id, OpenMode.ForWrite);
+                xr.Data = data;
+            }
+            else if (dict.Contains(key))   // tên còn, bản ghi đã xoá (bản tool cũ, Undo) ⇒ dùng lại bản ghi, không SetAt chồng lên
+            {
+                var xr = (Xrecord)tr.GetObject(dict.GetAt(key), OpenMode.ForWrite, true);
+                xr.Erase(false);
                 xr.Data = data;
             }
             else

@@ -19,6 +19,8 @@ namespace MCG_3DPanel.Commands.Detail
         public Extents3d Extents;
         public string Type;
         public string Handle;
+        public string Key = "";    // tên bền qua các lần dựng lại 3D (SourceKey part 2D / khoá solid phụ), thiếu ⇒ handle
+        public string Code = "";   // mã part (32AB9, OB1…), "" khi không có
     }
 
     /// <summary>Tìm file &lt;panel&gt;_3D*.dwg cạnh bản vẽ 2D, đọc nền (database phụ, hoặc database của document đang mở) và đưa solid cho bộ cắt.
@@ -239,7 +241,7 @@ namespace MCG_3DPanel.Commands.Detail
                     try { ext = ent.GeometricExtents; }
                     catch (Autodesk.AutoCAD.Runtime.Exception) { continue; }   // solid không có extents: không cắt được
                     ext.TransformBy(BlockToWcs);
-                    list.Add(new SolidItem { Id = id, Extents = ext, Type = m.Type, Handle = m.Handle });
+                    list.Add(new SolidItem { Id = id, Extents = ext, Type = m.Type, Handle = m.Handle, Key = string.IsNullOrEmpty(m.DeleteKey) ? m.Handle : m.DeleteKey, Code = string.IsNullOrEmpty(m.PartCode) ? m.Code ?? "" : m.PartCode });
                     if (m.Type == nameof(PartType.TopPlate)) plate = Math.Max(plate, ext.MaxPoint.Z - ext.MinPoint.Z);
                 }
                 Solids = list;

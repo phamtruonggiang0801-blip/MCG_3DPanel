@@ -47,7 +47,7 @@ namespace MCG_3DPanel.Services.Classify
 
                 if (ent is Polyline pl && (pl.Closed || IsVisuallyClosed(pl)))
                 {
-                    var part = BuildPart(pl, accum);
+                    var part = OutlineClosure.IsDegenerate(pl.NumberOfVertices, SafeArea(pl), pl.Length) ? null : BuildPart(pl, accum);
                     if (part != null)
                     {
                         var full = new ObjectId[pathPrefix.Count + 1];
@@ -86,14 +86,13 @@ namespace MCG_3DPanel.Services.Classify
         /// lệch **0.0003mm** (làm tròn nổi) — khiến `topCands` chỉ còn 2 mảnh nhỏ không liên quan (lỗ/
         /// gia cường cạnh đó), TopPlate dựng ra bé tí thay vì cả tấm. Xem skill panel-parts-reference.
         /// </summary>
-        private static bool IsVisuallyClosed(Polyline pl)
+        internal static bool IsVisuallyClosed(Polyline pl)
         {
-            const double TOL = 1e-3;
             int n = pl.NumberOfVertices;
             if (n < 3) return false;
             Point2d a = pl.GetPoint2dAt(0);
             Point2d b = pl.GetPoint2dAt(n - 1);
-            return a.GetDistanceTo(b) <= TOL;
+            return OutlineClosure.IsClosed(a.GetDistanceTo(b), pl.Length);
         }
 
         /// <summary>Tên block (ưu tiên dynamic block gốc). "&lt;unknown&gt;" nếu lỗi.</summary>

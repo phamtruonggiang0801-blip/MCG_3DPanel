@@ -179,6 +179,7 @@ namespace MCG_3DPanel.Commands
                     Input = meta.Input,
                     Position = position,
                     SourcePath = meta.SourcePath,
+                    ReportPath = System.IO.File.Exists(meta.ReportPath) ? meta.ReportPath : null,   // report đã xoá khỏi Desktop ⇒ không chỉ tới nữa
                 };
                 build.ClassifiedParts.AddRange(cls.Parts);
                 build.Warnings.AddRange(meta.Warnings);

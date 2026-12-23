@@ -96,7 +96,7 @@ namespace MCG_3DPanel.UI
                     _roleParts = RoleScanner.Scan(tr, br);
                     saved = RoleSet.FromJson(CorrectionXRecord.Read(tr, br.BlockTableRecord, CorrectionXRecord.RolesKey));
                 }
-                GrpRoles.Header = "BLOCK ROLES — " + panel.Name;
+                GrpRoles.Header = "BLOCK ROLES — " + panel.Name.Replace("_", "__");   // WPF: "_" đơn là phím tắt, bị nuốt mất
                 _roleDoc = doc;
                 _rolePanelRef = panel.Ref;
                 _roles = BlockRoles.Resolve(saved, _roleParts, out string note);
@@ -152,8 +152,8 @@ namespace MCG_3DPanel.UI
                     ShowRoles(_roleDoc);   // trả dropdown về giá trị cũ
                     return;
                 }
-                string err;
-                using (_roleDoc.LockDocument()) err = PanelCommands.WriteRoles(_roleDoc.Database, PanelBtr(), next);
+                string err = Remote3DSession.Busy(_roleDoc);
+                if (err == null) using (_roleDoc.LockDocument()) err = PanelCommands.WriteRoles(_roleDoc.Database, PanelBtr(), next);
                 if (err != null) { RevertRoles(); SetStatus(err, error: true); return; }
                 _roles = next;
                 RolesWaiting.Add(RoleKey());

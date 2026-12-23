@@ -214,11 +214,12 @@ namespace MCG_3DPanel.Services.Detail
             return false;
         }
 
-        /// <summary>Đường thấy trên Detail Plan vẽ nét liền AM_0 thay vì AM_4: cạnh của Bracket nằm trọn dưới mặt cắt plan
+        /// <summary>Đường thấy trên Detail Plan vẽ nét liền AM_0 thay vì AM_4: cạnh của bracket (kể cả loại Build sinh thêm:
+        /// HpEndBracketB, TrippingBracket) nằm trọn dưới mặt cắt plan
         /// (không có vết cắt — bracket dưới HP). Hai mẫu tay CAS-0062239 DET.1 / DET.3 vẽ bracket dưới HP AM_0 (dump 2026-11-19);
         /// bracket bị mặt cắt cắt qua giữ đường thấy AM_4 như cũ. Không gán được tấm (<paramref name="handle"/> rỗng) ⇒ false.</summary>
         public static bool SolidInPlan(string type, string handle, ICollection<string> cutHandles)
-            => type == "Bracket" && !string.IsNullOrEmpty(handle) && (cutHandles == null || !cutHandles.Contains(handle));
+            => (type == "Bracket" || type == "HpEndBracketB" || type == "TrippingBracket") && !string.IsNullOrEmpty(handle) && (cutHandles == null || !cutHandles.Contains(handle));
 
         /// <summary>Vòng là đường tròn (≥ 8 đỉnh, mọi đỉnh cách tâm trung bình ≤ <paramref name="tol"/>) ⇒ tâm + bán kính;
         /// lỗ tròn vẽ bằng Circle như mẫu tay thay vì polyline nhiều đỉnh.</summary>
@@ -330,6 +331,42 @@ namespace MCG_3DPanel.Services.Detail
             if (!Slab(a.X, u.X, min.X - gap, max.X + gap) || !Slab(a.Y, u.Y, min.Y - gap, max.Y + gap) || t0 > t1) return (a, b);
             return (a + u * Math.Min(0, t0), a + u * Math.Max(len, t1));
         }
+
+        /// <summary>Khung vạch + mũi tên và khung chữ của 1 ký hiệu mặt cắt.</summary>
+        public static List<(P2 Min, P2 Max)> MarkBoxes(MarkArrow m, double textWidth, double textHeight = 30)
+        {
+            var p = new[] { m.BarA, m.BarB, m.Base, m.Tip };
+            const double w = HeadWidth / 2;
+            return new List<(P2, P2)>
+            {
+                (new P2(p.Min(q => q.X) - w, p.Min(q => q.Y) - w), new P2(p.Max(q => q.X) + w, p.Max(q => q.Y) + w)),
+                (new P2(m.Text.X - textWidth / 2, m.Text.Y - textHeight / 2), new P2(m.Text.X + textWidth / 2, m.Text.Y + textHeight / 2)),
+            };
+        }
+
+        /// <summary>2 đường cắt gần trùng ⇒ ký hiệu sau đẩy tiếp ra ngoài dọc đường cắt tới khi hết đè ký hiệu đã có
+        /// (<paramref name="taken"/>); mỗi đầu tính riêng. Quá <see cref="MarkTries"/> bước vẫn đè ⇒ giữ chỗ cũ.</summary>
+        public static (P2 A, P2 B) ClearOfMarks(P2 a, P2 b, P2 look, double textWidth, IList<(P2 Min, P2 Max)> taken)
+        {
+            var d = b - a;
+            if (d.Length < 1e-9 || taken == null || taken.Count == 0) return (a, b);
+            var u = d * (1 / d.Length);
+            P2 Clear(int end, P2 outward)
+            {
+                for (int k = 0; k <= MarkTries; k++)
+                {
+                    P2 p = (end == 0 ? a : b) + outward * (k * MarkStep);
+                    var m = SectionArrows(end == 0 ? p : a, end == 0 ? b : p, look)[end];
+                    if (!MarkBoxes(m, textWidth).Any(q => taken.Any(t =>
+                            q.Min.X < t.Max.X && q.Max.X > t.Min.X && q.Min.Y < t.Max.Y && q.Max.Y > t.Min.Y))) return p;
+                }
+                return end == 0 ? a : b;
+            }
+            return (Clear(0, u * -1), Clear(1, u));
+        }
+
+        const double MarkStep = 20;
+        const int MarkTries = 50;
 
         /// <summary>Khoảng hở mũi tên mặt cắt ↔ hình (bản vẽ tay 16P/16C: 140–390, đa số 240–330).</summary>
         public const double MarkGap = 250;

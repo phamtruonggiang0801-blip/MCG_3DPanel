@@ -225,3 +225,74 @@ public class BlockRolesReviewTests
         Assert.Equal("ST", r.Structure);
     }
 }
+
+/// <summary>Boong vẽ AM_0 nhưng block fitting có mảnh nhỏ layer "0" (test 2026-12-22: 7D-16S / 15P / 14P / 15C dựng mảnh 0.002–0.008 m²
+/// làm Top Plate, boong ~90–136 m² biến mất).</summary>
+public class BlockRolesAm0DeckTests
+{
+    static RolePart P(string layer, double area, double len, bool circle, params string[] chain) => new RolePart
+    { Owners = chain.ToList(), Layer = layer, Area = area, Length = len, Circle = circle };
+
+    static List<RolePart> Panel(params string[] fitting) => new List<RolePart>
+    {
+        P("Mechanical-AM_0", 114.1e6, 12300, false, "PANEL", "TP"),
+        P("0", 5027, 80, true, "PANEL", "TP"),
+        P("Mechanical-AM_0", 6e4, 10000, false, "PANEL", "ST"),
+        P("Mechanical-AM_0", 6e4, 8000, false, "PANEL", "ST"),
+        P("0", 8358, 840, false, fitting),
+    };
+
+    // 7D-15P / 14P / 15C: mảnh nằm trong CNR của Structure.
+    [Fact]
+    public void SmallLayer0PlateInStructure_DeckBlockIsTopPlate()
+    {
+        var r = BlockRoles.AutoPick(Panel("PANEL", "ST", "CNR75"));
+        Assert.Equal("TP", r.TopPlate);
+        Assert.Equal("ST", r.Structure);
+    }
+
+    // 7D-16S: mảnh nằm trong block fitting ngoài Structure.
+    [Fact]
+    public void SmallLayer0PlateInOtherBlock_DeckBlockIsTopPlate()
+        => Assert.Equal("TP", BlockRoles.AutoPick(Panel("PANEL", "Wire guide support", "Locking", "CAS")).TopPlate);
+
+    [Fact]
+    public void Candidates_SmallLayer0Plate_DeckBlockFirst()
+        => Assert.Equal("TP", BlockRoles.Candidates(Role.TopPlate, Panel("PANEL", "ST", "CNR75"))[0].Block);
+
+    // File đã build bằng bản lỗi mang sẵn vai trò sai (Write2DRoles) ⇒ phải tự chọn lại, không thì Rebuild / Update vẫn mất boong.
+    [Fact]
+    public void Resolve_SavedTopPlateIsOnlyAFitting_ChosenAgainWithNote()
+    {
+        var saved = new RoleSet { TopPlate = "CNR75", Structure = "ST" };
+        var r = BlockRoles.Resolve(saved, Panel("PANEL", "ST", "CNR75"), out string note);
+        Assert.Equal("TP", r.TopPlate);
+        Assert.Contains("CNR75", note);
+    }
+
+    [Fact]
+    public void Resolve_SavedTopPlateHoldsAm0Deck_Kept()
+    {
+        var saved = new RoleSet { TopPlate = "TP", Structure = "ST" };
+        Assert.Same(saved, BlockRoles.Resolve(saved, Panel("PANEL", "ST", "CNR75"), out string note));
+        Assert.Null(note);
+    }
+
+    // Người dùng chọn một tấm khác cùng cỡ với boong ⇒ tôn trọng.
+    [Fact]
+    public void Resolve_SavedOtherPlateOfSimilarSize_Kept()
+    {
+        var parts = Panel("PANEL", "ST", "CNR75");
+        parts.Add(P("Mechanical-AM_0", 90e6, 12000, false, "PANEL", "TP_ALT"));
+        var saved = new RoleSet { TopPlate = "TP_ALT", Structure = "ST" };
+        Assert.Same(saved, BlockRoles.Resolve(saved, parts, out _));
+    }
+
+    // BUG-03 / checklist I1: Build không được làm bản 2D thành "chưa lưu" khi vai trò chỉ là kết quả tự chọn.
+    static RoleSet Used() => new RoleSet { TopPlate = "T", Structure = "S", LashingHole = "L" };
+    [Fact] public void Store_AutoPicked_PanelNamedAssy_No() => Assert.False(BlockRoles.ShouldStore(null, Used(), "7D-16P_Assy"));
+    [Fact] public void Store_AutoPicked_PanelWithoutAssyName_Yes() => Assert.True(BlockRoles.ShouldStore(null, Used(), "Panel 5"));
+    [Fact] public void Store_SameAsSaved_No() => Assert.False(BlockRoles.ShouldStore(Used(), Used(), "Panel 5"));
+    [Fact] public void Store_SavedWasWrong_Yes()
+        => Assert.True(BlockRoles.ShouldStore(new RoleSet { TopPlate = "CNR75", Structure = "S", LashingHole = "L" }, Used(), "7D-15P_Assy"));
+}

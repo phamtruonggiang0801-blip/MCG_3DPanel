@@ -73,7 +73,7 @@ namespace MCG_3DPanel.Services
             };
 
             string json = JsonWriter.Serialize(final);
-            File.WriteAllText(outputPath, json, System.Text.Encoding.UTF8);
+            File.WriteAllText(outputPath, json, new System.Text.UTF8Encoding(false));
             Debug.WriteLine($"{LOG_PREFIX} Ghi {outputPath} ({_totalEntities} entities).");
             return outputPath;
         }

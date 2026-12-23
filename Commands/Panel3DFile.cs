@@ -254,6 +254,28 @@ namespace MCG_3DPanel.Commands
             if (ownBak) DeleteQuietly(Path.ChangeExtension(path, ".bak"));
         }
 
+        /// <summary>Số bản sao lưu có giờ giữ lại cạnh file 3D.</summary>
+        public const int BackupsKept = 3;
+
+        /// <summary>Update xong: bản sao lưu có giờ cũ hơn <see cref="BackupsKept"/> bản mới nhất vào Recycle Bin (mỗi lần Update thêm ~2 MB).
+        /// Ổ mạng / USB không có Recycle Bin ⇒ để nguyên, không xoá hẳn. Trả số file đã dời, không ném.</summary>
+        public static int RecycleOldBackups(string target)
+        {
+            int n = 0;
+            try
+            {
+                if (new DriveInfo(Path.GetPathRoot(target)).DriveType != DriveType.Fixed) return 0;
+                foreach (string f in Panel3DPath.OldBackups(target, Directory.GetFiles(Path.GetDirectoryName(target), "*.bak"), BackupsKept))
+                {
+                    Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(f, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                        Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin, Microsoft.VisualBasic.FileIO.UICancelOption.DoNothing);
+                    if (!File.Exists(f)) n++;
+                }
+            }
+            catch (System.Exception ex) { Debug.WriteLine($"[Panel3DFile] Old backups: {ex.Message}"); }
+            return n;
+        }
+
         internal static void DeleteQuietly(string path)
         {
             try { if (File.Exists(path)) File.Delete(path); }

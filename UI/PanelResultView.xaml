@@ -48,14 +48,14 @@
         <!-- ===== Row 0: Thanh công cụ ===== -->
         <WrapPanel Grid.Row="0" Margin="1,0,1,2">
             <Button x:Name="BtnExportMenu" Content="Export ▾" Style="{StaticResource ToolbarPrimaryButtonStyle}"
-                    Click="BtnExportMenu_Click" ToolTip="Export the table to CSV, or each panel to STEP">
+                    Click="BtnExportMenu_Click" ToolTip="Export the table to CSV, or the 3D solids to STEP">
                 <Button.ContextMenu>
                     <ContextMenu>
                         <MenuItem x:Name="MnuExportCsv" Header="CSV table" Click="BtnExport_Click"
                                   ToolTip="Export the table (incl. corrections) to a CSV file"/>
-                        <MenuItem x:Name="MnuExportStep" Header="STEP files (one per panel)" Click="BtnStep_Click"
+                        <MenuItem x:Name="MnuExportStep" Header="STEP file" Click="BtnStep_Click"
                                   ToolTipService.ShowOnDisabled="True"
-                                  ToolTip="Export each panel to its own STEP file (&lt;Panel&gt;.stp)"/>
+                                  ToolTip="Export the 3D solids of this drawing to a STEP file (AutoCAD Mechanical STEPOUT asks where to save it)"/>
                     </ContextMenu>
                 </Button.ContextMenu>
             </Button>
@@ -102,7 +102,7 @@
         </WrapPanel>
 
         <TextBlock Grid.Row="1" Style="{StaticResource HelperTextStyle}" Margin="2,2,2,6"
-                   Text="Select rows like in Excel (Shift / Ctrl + click, drag, Ctrl+A) to highlight them; double-click a row to zoom. Changing Kind (Web / Closed Plate), Tripping, Collar, FB height, ⇄ or Sniped End on a selected row applies it to every selected row; the panel rebuilds automatically. Right-click for Delete / Restore; Ctrl+C copies the selection. Pick finds rows from the drawing; Esc clears the selection."/>
+                   Text="Select rows like in Excel (Shift / Ctrl + click, drag, Ctrl+A) to highlight them; double-click a row to zoom. Changing Kind (Web / Closed Plate), Tripping, Collar, FB height, ⇄ or Sniped End on a selected row applies it to every selected row. In the 3D file the panel rebuilds at once; in the 2D drawing the edits wait for Update. Right-click for Delete / Restore; Ctrl+C copies the selection. Pick finds rows from the drawing; Esc clears the selection."/>
 
         <!-- ===== Row 2: Bảng kết quả ===== -->
         <DataGrid x:Name="GridResult" Grid.Row="2" Style="{StaticResource PanelDataGridStyle}"
@@ -160,7 +160,7 @@
                                           SelectedValue="{Binding Kind, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                           Style="{StaticResource CellCombo}"
                                           PreviewKeyDown="CmbTrip_PreviewKeyDown" PreviewMouseWheel="CmbTrip_PreviewMouseWheel"
-                                          ToolTip="Web or Closed Plate. With several rows selected, every selected Web / Closed Plate row changes. The panel rebuilds automatically."/>
+                                          ToolTip="Web or Closed Plate. With several rows selected, every selected Web / Closed Plate row changes. In the 2D drawing the edit waits for Update."/>
                             </Grid>
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding KindEditable}" Value="True">

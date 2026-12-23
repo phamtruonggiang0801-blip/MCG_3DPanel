@@ -93,7 +93,7 @@ namespace MCG_3DPanel.Services.Detail
                 .ThenBy(i => rec(i).Letter ?? "", StringComparer.OrdinalIgnoreCase).ToList();
 
         public static string ConfirmQuestion(int n) =>
-            $"Update {n} {Plural(n)}? Changes you made inside these blocks will be replaced; everything outside them is kept.";
+            $"Update {n} {Plural(n)}? Changes you made inside these blocks will be replaced. Dimensions and notes made by the tool are refreshed; what you drew, moved or erased outside stays as it is.";
 
         public static string ErasedNote(int n) => $"boundary of DETAIL {n} was erased — used the stored region";
 
@@ -111,6 +111,14 @@ namespace MCG_3DPanel.Services.Detail
             string tail = DetailCommandRules.Notes(notes);
             return tail.Length > 0 ? s + " " + tail : s;
         }
+
+        /// <summary>Cảnh báo giống nhau của nhiều hình gộp 1 câu kèm tên hình: "some joint lines may be missing (DETAIL 5, 2A-2A)" — trước
+        /// đây 17 hình ra 17 câu gần giống nhau, không biết của hình nào (thử 2026-12-23).</summary>
+        public static List<string> Grouped(IEnumerable<(string Detail, string Note)> notes) =>
+            (notes ?? Enumerable.Empty<(string, string)>())
+                .Where(n => !string.IsNullOrWhiteSpace(n.Note))
+                .GroupBy(n => n.Note, StringComparer.Ordinal)
+                .Select(g => $"{g.Key} ({string.Join(", ", g.Select(n => n.Detail).Distinct(StringComparer.Ordinal))})").ToList();
 
         static string Plural(int n) => n == 1 ? "detail" : "details";
     }

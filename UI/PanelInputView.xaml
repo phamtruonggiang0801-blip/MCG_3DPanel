@@ -20,7 +20,7 @@
                 <GroupBox Header="BUILD 3D PANEL (MM)">
                     <StackPanel>
                         <TextBlock Style="{StaticResource HelperTextStyle}"
-                                   Text="Pick the panel, then choose Yes/No at the command line to keep or discard the 3D model. Kept solids are listed in the Result tab."/>
+                                   Text="Pick the panel block(s) in the saved 2D drawing. Each panel is built into its own file &lt;panel&gt;_3D.dwg next to the drawing; you are then asked whether to open it. Its solids are listed in the Result tab."/>
 
                         <!-- Lưới 2 cột nhãn | giá trị, như pane Properties của Fitting. -->
                         <Grid>

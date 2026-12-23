@@ -48,7 +48,7 @@ echo === XONG (DEBUG - hot reload) ===
 echo   DLL moi: !DLL!
 echo   (Da copy duong dan vao clipboard)
 echo   Trong AutoCAD 2026: go NETLOAD, dan (Ctrl+V) duong dan, Enter. KHONG can restart.
-echo   Sau do go: MCG_Build3DPanel
+echo   Sau do go: MCG_3DPanel
 goto :end
 
 rem ---------- RELEASE: MSBuild target DeployToCustomTools da copy folder day du ----------
@@ -56,7 +56,7 @@ rem ---------- RELEASE: MSBuild target DeployToCustomTools da copy folder day du
 echo.
 echo === XONG (RELEASE) ===
 echo   MSBuild target 'DeployToCustomTools' da deploy vao C:\CustomTools\Autocad\MCG_3DPanel\
-echo   Khoi dong lai AutoCAD 2026 de tu dong nap. Sau do go: MCG_Build3DPanel
+echo   Khoi dong lai AutoCAD 2026 de tu dong nap. Sau do go: MCG_3DPanel
 
 :end
 endlocal

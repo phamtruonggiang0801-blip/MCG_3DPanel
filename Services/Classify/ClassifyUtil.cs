@@ -36,6 +36,7 @@ namespace MCG_3DPanel.Services.Classify
         public const double GE_MAX_L = 775.0;           // FALLBACK Max Stiff khi GirderEndDetector.HpMaxSpan=0 (775 = Max Stiff panel mẫu 7D-17C, DIM "L<775mm"); GE: L < Max Stiff, ≥ ⇒ GB
         public const double HP_MIN_LEN = 500.0;         // HP đủ dài mới xét bụng/lưng
         public const double EDGE_TOL = 50.0;            // dung sai xác định HP "ngoài cùng" (so member dài khác)
+        public const double CUTOUT_EDGE_TOL = 1.0;      // lỗ khoét chỉ cần nằm trong biên Top Plate — lỗ Ø80 ở góc cách mép 47.5 mm (7D-14P 40A45)
         public const double EDGE_POLY_TOL = 150.0;      // dung sai xác định HP "ngoài cùng" so BIÊN THẬT Top Plate
         public const double ADJ_TOL = 12.0;             // dung sai kề nhau (bracket chạm HP/FB)
         public const double TOL_GAP = 20.0;             // khe hở dọc trục khi gom Web collinear

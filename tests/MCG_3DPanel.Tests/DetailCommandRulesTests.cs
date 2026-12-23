@@ -130,18 +130,6 @@ namespace MCG_3DPanel.Tests
         // ─── Section Detail ────────────────────────────────────────────────────
 
         [Fact]
-        public void IsCommand_OnlyKnownDetailCommands()
-        {
-            Assert.True(DetailCommandRules.IsCommand("MCG_DetailPlan"));
-            Assert.True(DetailCommandRules.IsCommand(" mcg_detailsection "));
-            Assert.True(DetailCommandRules.IsCommand("MCG_DetailView"));
-            Assert.False(DetailCommandRules.IsCommand(null));
-            Assert.False(DetailCommandRules.IsCommand(""));
-            Assert.False(DetailCommandRules.IsCommand("ERASE ALL"));
-            Assert.False(DetailCommandRules.IsCommand("MCG_DetailPlan ERASE"));
-        }
-
-        [Fact]
         public void RegionFromData_RoundTripsRectangleAndCircle()
         {
             var rect = DetailCommandRules.RegionFromData(DetailCommandRules.RegionData(Rect(0, 0, 100, 40)), false);

@@ -25,17 +25,14 @@ namespace MCG_3DPanel.Commands.Detail
             DetailComposer.AM7, DetailComposer.AM8, DetailComposer.AM10,
         };
 
-        /// <summary>Layer bản vẽ chưa có ("layer &lt;tên&gt;"). Rỗng ⇒ vẽ được.</summary>
-        public static List<string> Missing(Database db)
+        /// <summary>Tạo layer chuẩn mà bản vẽ chưa có (bản thô có thể thiếu AM_2: CAS-0062241, 2026-12-23), màu / nét / bề dày theo mẫu công
+        /// ty như Plan View. Trong transaction ghi ⇒ huỷ lệnh thì layer cũng mất. Layer có sẵn không đụng.</summary>
+        public static void EnsureLayers(Transaction tr, Database db, List<string> notes)
         {
-            var miss = new List<string>();
-            using (Transaction tr = db.TransactionManager.StartOpenCloseTransaction())
-            {
-                var lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
-                foreach (var l in Layers) if (!SymbolTables.HasLive(lt, l)) miss.Add("layer " + l);
-                tr.Commit();
-            }
-            return miss;
+            var lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
+            var miss = Layers.Where(l => !SymbolTables.HasLive(lt, l)).ToList();
+            foreach (var l in miss) PlanViewBlockSource.EnsureLayer(tr, db, l);
+            if (miss.Count > 0) notes.Add($"layer {string.Join(", ", miss)} was not in the drawing and has been added");
         }
 
         /// <summary>Định nghĩa block <paramref name="name"/> từ <paramref name="ents"/> (gốc = 0,0) và gắn <paramref name="rec"/> vào
@@ -46,7 +43,7 @@ namespace MCG_3DPanel.Commands.Detail
             var list = (ents ?? Enumerable.Empty<Entity>()).ToList();
             try
             {
-                EnsureRegApp(tr, db);
+                EnsureRegApp(tr, db, App);
                 var bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
                 BlockTableRecord btr = null;
                 for (int k = 0; btr == null; k++)
@@ -86,7 +83,7 @@ namespace MCG_3DPanel.Commands.Detail
             var list = (ents ?? Enumerable.Empty<Entity>()).ToList();
             try
             {
-                EnsureRegApp(tr, btrId.Database);
+                EnsureRegApp(tr, btrId.Database, App);
                 var btr = (BlockTableRecord)tr.GetObject(btrId, OpenMode.ForWrite);
                 AppendMarked(tr, btr, list, rec);
                 foreach (ObjectId id in btr.GetBlockReferenceIds(true, false))
@@ -218,7 +215,7 @@ namespace MCG_3DPanel.Commands.Detail
 
         static void TagObject(Transaction tr, Database db, DBObject o, DetailRecord rec)
         {
-            EnsureRegApp(tr, db);
+            EnsureRegApp(tr, db, App);
             string json = rec.ToJson();
             var vals = new List<TypedValue> { new TypedValue((int)DxfCode.ExtendedDataRegAppName, App) };
             for (int i = 0; i < json.Length; i += Chunk)
@@ -243,12 +240,12 @@ namespace MCG_3DPanel.Commands.Detail
             }
         }
 
-        static void EnsureRegApp(Transaction tr, Database db)
+        internal static void EnsureRegApp(Transaction tr, Database db, string app)
         {
             var rat = (RegAppTable)tr.GetObject(db.RegAppTableId, OpenMode.ForRead);
-            if (SymbolTables.HasLive(rat, App)) return;
+            if (SymbolTables.HasLive(rat, app)) return;
             if (!rat.IsWriteEnabled) rat.UpgradeOpen();
-            var r = new RegAppTableRecord { Name = App };
+            var r = new RegAppTableRecord { Name = app };
             rat.Add(r); tr.AddNewlyCreatedDBObject(r, true);
         }
     }
