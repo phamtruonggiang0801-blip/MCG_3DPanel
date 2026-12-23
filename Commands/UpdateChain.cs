@@ -27,7 +27,7 @@ namespace MCG_3DPanel.Commands
         public static bool Running { get; private set; }
         private static (string Msg, bool Error)? _deferred;
 
-        // Chờ Detail Update (lệnh Modal của bản 2D chạy sau, báo qua DetailCommands.Finished).
+        // Chờ Detail Update (chạy thẳng ngay sau Plan View, báo qua DetailCommands.Finished).
         private static bool _waitDetail;
         private static bool _planView;
         private static string _planErr;
@@ -41,6 +41,8 @@ namespace MCG_3DPanel.Commands
         {
             if (remote?.Remote == null || Application.DocumentManager.MdiActiveDocument == null) return;
             if (PanelCommands.IsBuilding || Running) { Finish("A build or update is running — try again when it finishes.", true); return; }
+            string busy = Remote3DSession.Busy(Application.DocumentManager.MdiActiveDocument);
+            if (busy != null) { Finish(busy, true); return; }
             DetailCommands.Finished -= OnDetailFinished;   // lần trước Detail không báo về ⇒ bỏ chờ
             _waitDetail = false;
             Running = true;
@@ -96,7 +98,7 @@ namespace MCG_3DPanel.Commands
                 _waitDetail = true;
                 _planView = planView; _planErr = planErr; _names = names; _waiting = geometry;
                 DetailCommands.Finished += OnDetailFinished;
-                DetailCommands.Request(DetailCommands.UpdateCommand);
+                DetailCommands.RunUpdate(doc2D);
                 return;
             }
             Finish(UpdateChainRules.DrawingSummary(planView, planErr, detail, null, planView ? names : 0, geometry),

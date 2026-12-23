@@ -1,11 +1,11 @@
 ---
 name: panel-parts-reference
-description: Nguồn chân lý cho tool MCG_Build3DPanel — quy tắc nhận diện, thông số, và công thức định vị 3D của 5 loại đối tượng trong Panel (Top Plate, Web, Flange, Flat Bar, HP). Đọc skill này TRƯỚC khi viết/sửa bất kỳ logic phân loại hoặc dựng 3D nào.
+description: Nguồn chân lý cho tool MCG_3DPanel — quy tắc nhận diện, thông số, và công thức định vị 3D của 5 loại đối tượng trong Panel (Top Plate, Web, Flange, Flat Bar, HP). Đọc skill này TRƯỚC khi viết/sửa bất kỳ logic phân loại hoặc dựng 3D nào.
 ---
 
 # Panel Parts Reference — Đặc tả 5 loại đối tượng
 
-Tool `MCG_Build3DPanel` nhận 1 Block (Panel) là **Plan View 2D**, bên trong chứa nhiều
+Tool `MCG_3DPanel` nhận 1 Block (Panel) là **Plan View 2D**, bên trong chứa nhiều
 đối tượng (và có thể Nesting Block). Nhiệm vụ: **nhận diện** từng đối tượng → **extrude**
 lên 3D theo thông số người dùng → **định vị** theo trục Z → gom thành **1 Block 3D**.
 

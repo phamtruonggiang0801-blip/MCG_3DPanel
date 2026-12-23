@@ -43,7 +43,7 @@ Services/
 
 Commands/
   PanelCommands.cs           vòng đời + điều phối Inspect/Classify/Build
-  DrawingDumpCommand.cs      lệnh chẩn đoán MCG_DumpDrawing
+  MainCommand.cs             lệnh duy nhất MCG_3DPanel (nút palette chạy qua MainCommand.Send)
   ReportOutput.cs            xuất file: đường dẫn, mở file, report JSON/TXT
 ```
 

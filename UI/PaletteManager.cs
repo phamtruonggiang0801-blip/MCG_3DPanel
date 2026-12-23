@@ -54,7 +54,7 @@ namespace MCG_3DPanel.UI
                 MCG_3DPanel.Commands.PanelCommands.Rebuilt += _naming.OnRebuilt;
                 // Mỗi file dựng xong: nhớ build của nó (lô nhiều panel — chuyển sang file nào cũng thấy đúng dòng).
                 MCG_3DPanel.Commands.PanelCommands.FileBuilt += MCG_3DPanel.Commands.PanelSession.Set;
-                MCG_3DPanel.Commands.PanelCommands.BuildFinished += () => RefreshTabs();
+                MCG_3DPanel.Commands.PanelCommands.BuildFinished += () => { RefreshTabs(); RefreshWhenIdle(); };
                 // Đóng bản vẽ → bỏ dòng / correction / yêu cầu rebuild của nó TRƯỚC khi Database bị giải phóng
                 // (ObjectId cũ trỏ vào bộ nhớ đã free — chạm vào có thể làm AutoCAD crash). Gác TỪNG bước: bước này lỗi
                 // bước sau vẫn phải chạy, không thì còn id của Database đã free.
@@ -79,7 +79,11 @@ namespace MCG_3DPanel.UI
                     MCG_3DPanel.Commands.EntityHighlighter.Clear();
                 });
                 // Các tab luôn hiện panel của drawing đang active (mở file 3D ⇒ tự điền, không rebuild, không ghi).
-                Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.DocumentBecameCurrent += (s, e) => RefreshTabs(e.Document?.Database);
+                Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.DocumentBecameCurrent += (s, e) =>
+                {
+                    RefreshTabs(e.Document?.Database);
+                    RefreshWhenIdle();
+                };
                 _ps.PaletteActivated += (s, e) => Guarded(() =>
                 {
                     _activeTab = e.Activated?.Name ?? _activeTab;
@@ -117,6 +121,23 @@ namespace MCG_3DPanel.UI
         }
 
         private bool _refreshing;
+        private bool _idleScheduled;
+
+        /// <summary>Đọc lại 1 lần khi AutoCAD rảnh nếu bảng còn trống mà drawing có panel: sự kiện đổi drawing có thể tới khi file 3D chưa
+        /// nạp xong hoặc lúc lệnh mở file còn chạy, khi đó tab Result trống tới lần đổi tab sau (test 2026-12-22).</summary>
+        private void RefreshWhenIdle()
+        {
+            if (_idleScheduled) return;
+            _idleScheduled = true;
+            Autodesk.AutoCAD.ApplicationServices.Application.Idle += OnIdleRefresh;
+        }
+
+        private void OnIdleRefresh(object sender, EventArgs e)
+        {
+            Autodesk.AutoCAD.ApplicationServices.Application.Idle -= OnIdleRefresh;
+            _idleScheduled = false;
+            if (_result != null && _result.IsEmpty) RefreshTabs();
+        }
 
         private void RefreshTabsCore(Autodesk.AutoCAD.DatabaseServices.Database eventDb)
         {

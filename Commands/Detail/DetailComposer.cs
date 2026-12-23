@@ -146,11 +146,12 @@ namespace MCG_3DPanel.Commands.Detail
 
         /// <summary>Tấm nhận ký hiệu Continuous trong <see cref="SectionEntities"/>; rỗng ⇒ section không cần block "Continious symbol".</summary>
         public static List<CutMember> ContinuousMembers(SectionResult r) =>
-            DetailComposeRules.ContinuousMembers(r.Cut.Select(c => (c.Handle, c.Type, (IList<P2>)c.Outline, c.MinSigned, c.MaxSigned)));
+            DetailComposeRules.ContinuousMembers(r.Cut.Where(c => !c.Lengthwise).Select(c => (c.Handle, c.Type, (IList<P2>)c.Outline, c.MinSigned, c.MaxSigned)));
 
         /// <summary>Ký hiệu mặt cắt trên block DET: 2 mũi tên (theo block mẫu A$C1A6307D4, AM_10) ở 2 đầu đường cắt chĩa theo Look
         /// + chữ "nA" h30. Toạ độ cục bộ block DET (plan − <paramref name="basePt"/>).</summary>
-        public static List<Entity> SectionMarks(SectionFrame f, int n, string letter, P2 basePt, (P2 Min, P2 Max)? content = null)
+        public static List<Entity> SectionMarks(SectionFrame f, int n, string letter, P2 basePt, (P2 Min, P2 Max)? content = null,
+            IList<(P2 Min, P2 Max)> taken = null)
         {
             var ents = new List<Entity>();
             try
@@ -160,6 +161,7 @@ namespace MCG_3DPanel.Commands.Detail
                 // Mũi tên đặt NGOÀI hình DET (kéo dài đường cắt qua khung bao nội dung + MarkGap), như bản vẽ tay
                 P2 s0 = f.Start + shift, s1 = f.End + shift;
                 if (content != null) (s0, s1) = DetailComposeRules.ExtendOutside(s0, s1, content.Value.Min, content.Value.Max);
+                (s0, s1) = DetailComposeRules.ClearOfMarks(s0, s1, f.Look, DetailComposeRules.TextWidth(label, 30), taken);
                 foreach (var a in DetailComposeRules.SectionArrows(s0, s1, f.Look))
                 {
                     // AM_10 mang linetype AM_ISO08W050 (nét đứt) ⇒ mũi tên đặt Continuous riêng cho liền nét như block mẫu
@@ -381,7 +383,8 @@ namespace MCG_3DPanel.Commands.Detail
                     for (int i = 1; i < run.Pts.Count; i++) bucket.Add((run.Pts[i - 1], run.Pts[i]));
                     if (run.Closed) bucket.Add((run.Pts[run.Pts.Count - 1], run.Pts[0]));
                 }
-                foreach (var s in DetailComposeRules.MarkLines(o)) ents.Add(Line(s, AM8));
+                if (!cf.Lengthwise)
+                    foreach (var s in DetailComposeRules.MarkLines(o)) ents.Add(Line(s, AM8));
             }
 
             // 3. Break thẳng còn lại (bỏ phần trùng cạnh vết cắt break) + nét thấy AM_0 (bỏ phần trùng mọi thứ đã vẽ)
@@ -557,6 +560,20 @@ namespace MCG_3DPanel.Commands.Detail
                     }
                     catch (Autodesk.AutoCAD.Runtime.Exception) { }
                 }
+            }
+            return res;
+        }
+
+        /// <summary>Khung bao từng nét / chữ của các ký hiệu mặt cắt (AM_10) đã có trong block DET.</summary>
+        public static List<(P2 Min, P2 Max)> MarkExtents(Transaction tr, ObjectId btrId)
+        {
+            var res = new List<(P2, P2)>();
+            foreach (ObjectId id in (BlockTableRecord)tr.GetObject(btrId, OpenMode.ForRead))
+            {
+                if (!(tr.GetObject(id, OpenMode.ForRead) is Entity e) || e.IsErased) continue;
+                if (!string.Equals(e.Layer, AM10, StringComparison.OrdinalIgnoreCase)) continue;
+                try { var x = e.GeometricExtents; res.Add((new P2(x.MinPoint.X, x.MinPoint.Y), new P2(x.MaxPoint.X, x.MaxPoint.Y))); }
+                catch (Autodesk.AutoCAD.Runtime.Exception) { }
             }
             return res;
         }

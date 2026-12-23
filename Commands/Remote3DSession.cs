@@ -153,6 +153,16 @@ namespace MCG_3DPanel.Commands
             return builds;
         }
 
+        /// <summary>Bản vẽ đang có lệnh dở (vd LINE chờ điểm) ⇒ câu báo; null = ghi được. Palette ghi lúc này nằm LỒNG trong transaction của
+        /// lệnh: báo đã lưu nhưng bản vẽ không giữ, lần ghi sau có thể làm sập AutoCAD (thử 2026-12-23).</summary>
+        public static string Busy(Document doc)
+        {
+            if (doc == null) return null;
+            string cmd = doc.CommandInProgress;
+            if (string.IsNullOrEmpty(cmd) && doc.TransactionManager.NumberOfActiveTransactions == 0) return null;
+            return $"Finish or cancel the running command{(string.IsNullOrEmpty(cmd) ? "" : " (" + cmd + ")")} first, then make this change again.";
+        }
+
         /// <summary>Ghi phần sửa chờ của panel (so với file 3D) vào bản 2D; dòng của panel sẽ được đọc lại. Trả lỗi hoặc null.</summary>
         public static string SavePending(BuildResult b)
         {
@@ -165,6 +175,8 @@ namespace MCG_3DPanel.Commands
                 string diff = PendingEdits.Diff(r.BaseCorr, CorrectionStore.Snapshot(panelKey), r.BaseNames, NameStore.Snapshot(panelKey));
                 Database db2D = r.AssyBtr2D.Database;
                 Document doc = DocOf(db2D) ?? throw new InvalidOperationException("the 2D drawing is not open");
+                string busy = Busy(doc);
+                if (busy != null) return busy;
                 using (doc.LockDocument())
                 using (Transaction tr = db2D.TransactionManager.StartTransaction())
                 {

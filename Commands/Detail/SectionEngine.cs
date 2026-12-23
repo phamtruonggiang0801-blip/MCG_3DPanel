@@ -18,6 +18,7 @@ namespace MCG_3DPanel.Commands.Detail
         public string Handle;
         public List<P2> Outline;            // kín, không lặp điểm đầu
         public double MinSigned, MaxSigned;  // khoảng solid CHƯA cắt hộp theo hướng nhìn, so với mặt cắt
+        public bool Lengthwise;            // chỉ Section: mặt cắt nằm dọc trong bề dày tấm ⇒ vẽ như tấm nhìn thấy (không AM_8)
     }
 
     /// <summary>Đường thấy (không nét khuất), 2D Z=0, không nằm trong database.</summary>
@@ -35,6 +36,7 @@ namespace MCG_3DPanel.Commands.Detail
         public List<EdgeCurve> Visible = new List<EdgeCurve>();
         public List<ParallelPlate> Parallel = new List<ParallelPlate>();   // chỉ Section
         public List<ThicknessLabel> Labels = new List<ThicknessLabel>();   // chỉ Section: "(t)" cho tấm song song nhìn thấy
+        public List<PartSize> Sizes = new List<PartSize>();   // kích thước thật từng tấm trên hình (ghi chú tấm)
         public List<string> Warnings = new List<string>();
 
         /// <summary>Giải phóng các đường chưa đưa vào bản vẽ.</summary>
@@ -97,6 +99,7 @@ namespace MCG_3DPanel.Commands.Detail
             public bool Cut;
             public readonly List<IList<P2>> Edges2D = new List<IList<P2>>();   // cạnh chiếu riêng (gán đường thấy)
             public readonly List<Curve> Seams = new List<Curve>();             // cạnh Brep 3D (in lên khối gộp)
+            public readonly List<Curve> Own = new List<Curve>();               // cạnh chiếu riêng dạng đường (toạ độ ra), bù nét sót ở 6c
         }
 
         // ─── API ───────────────────────────────────────────────────────────────
@@ -262,21 +265,27 @@ namespace MCG_3DPanel.Commands.Detail
 
                 using (Transaction tr = target.TransactionManager.StartTransaction())
                 {
-                    var bySource = items.ToDictionary(i => i.Id);
                     // 2. Đặt về WCS, đo khoảng chưa cắt, cắt hộp
                     int clipFail = 0, footFail = 0;
-                    foreach (var pair in clones.Primary)
+                    // Theo thứ tự của file 3D, KHÔNG theo Primary: IdMapping liệt kê theo địa chỉ ObjectId, mỗi lần nạp file một khác
+                    // ⇒ thứ tự gộp khác ⇒ cùng vùng ra nét khác nhau (16P DET.1 2026-12-22).
+                    foreach (var item in items)
                     {
-                        var s = (Solid3d)tr.GetObject(pair.Value, OpenMode.ForWrite);
+                        if (!clones.Primary.TryGetValue(item.Id, out ObjectId copy)) continue;   // đã đếm ở missing
+                        var s = (Solid3d)tr.GetObject(copy, OpenMode.ForWrite);
                         s.TransformBy(src.BlockToWcs);
-                        var item = bySource[pair.Key];
-                        var m = new Member { Item = item, Id = pair.Value };
+                        var m = new Member { Item = item, Id = copy };
                         (m.MinSigned, m.MaxSigned) = SignedRange(s, job.PlaneOrigin, job.Look3);
-                        if (job.IsSection && item.Type != nameof(PartType.HP))
+                        // Section kể cả HP: cần để nhận HP bị cắt dọc ("$" / "(t)" đã tự loại HP theo loại tấm). Plan: chỉ để ghi cỡ tấm
+                        double footLength = 0;
+                        try
                         {
-                            try { (m.FootAxis, m.FootWidth) = FootAxis(s, (item.Extents.MinPoint.Z + item.Extents.MaxPoint.Z) / 2); }
-                            catch (System.Exception) { footFail++; }
+                            var foot = FootAxis(s, (item.Extents.MinPoint.Z + item.Extents.MaxPoint.Z) / 2);
+                            footLength = foot.length;
+                            m.FootWidth = foot.width;
+                            if (job.IsSection) m.FootAxis = foot.axis;
                         }
+                        catch (System.Exception) { if (job.IsSection) footFail++; }
                         try
                         {
                             using (var bx = (Solid3d)template.Clone()) s.BooleanOperation(BooleanOperationType.BoolIntersect, bx);
@@ -284,6 +293,11 @@ namespace MCG_3DPanel.Commands.Detail
                         catch (System.Exception) { clipFail++; continue; }   // bản chép vẫn bị xoá ở bước 7
                         if (s.IsNull) continue;
                         members.Add(m);
+                        result.Sizes.Add(new PartSize
+                        {
+                            Handle = item.Handle, Key = item.Key, Type = item.Type, Code = item.Code, Length = footLength, Width = m.FootWidth,
+                            Height = item.Extents.MaxPoint.Z - item.Extents.MinPoint.Z,
+                        });
                     }
                     if (clipFail > 0) result.Warnings.Add($"{clipFail} solid(s) could not be clipped to the detail region and were skipped");
                     if (footFail > 0) result.Warnings.Add($"{footFail} solid footprint(s) could not be read (weld-trace check skipped)");
@@ -308,7 +322,7 @@ namespace MCG_3DPanel.Commands.Detail
             finally
             {
                 template?.Dispose();
-                foreach (var m in members) foreach (var c in m.Seams) if (!c.IsDisposed) c.Dispose();
+                foreach (var m in members) foreach (var c in m.Seams.Concat(m.Own)) if (!c.IsDisposed) c.Dispose();
             }
         }
 
@@ -406,15 +420,19 @@ namespace MCG_3DPanel.Commands.Detail
                 open += o;
                 foreach (var loop in loops.Where(l => l.Count >= 3))
                 {
-                    m.Cut = true;
+                    // Cắt dọc trong bề dày bản bụng: tấm là tấm song song nhìn thấy ("(t)", "$"), không phải tấm bị cắt
+                    bool along = job.IsSection && SectionMarkRules.IsLengthwise(m.FootAxis, m.FootWidth, new P2(job.Right3.X, job.Right3.Y), loop);
+                    if (!along) m.Cut = true;
                     m.Edges2D.Add(Closed(loop));
                     result.Cut.Add(new CutFace
                     {
                         Type = m.Item.Type, Handle = m.Item.Handle, Outline = loop,
-                        MinSigned = m.MinSigned, MaxSigned = m.MaxSigned,
+                        MinSigned = m.MinSigned, MaxSigned = m.MaxSigned, Lengthwise = along,
                     });
                 }
-                Consume(Curves(bg).Concat(Curves(tan)), c => { c.TransformBy(job.ToOut); m.Edges2D.Add(Sample2(c)); });
+                m.Own.AddRange(Curves(bg));
+                m.Own.AddRange(Curves(tan));
+                foreach (var c in m.Own) { c.TransformBy(job.ToOut); m.Edges2D.Add(Sample2(c)); }
             }
             if (secFail > 0) result.Warnings.Add($"{secFail} solid(s) could not be sectioned and were skipped");
             if (open > 0) result.Warnings.Add($"{open} cut outline(s) did not close");
@@ -445,6 +463,13 @@ namespace MCG_3DPanel.Commands.Detail
                         }
                 }
                 catch (System.Exception) { edgeFail++; }
+            }
+            // Brep.Edges không hứa thứ tự, mà số cạnh in được phụ thuộc thứ tự in ⇒ in theo vị trí để 2 lần cắt cùng khung ra như nhau (BUG-10).
+            foreach (var m in live)
+            {
+                var sorted = m.Seams.Select(c => (Curve: c, Key: SeamKey(c))).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Curve).ToList();
+                m.Seams.Clear();
+                m.Seams.AddRange(sorted);
             }
             if (edgeFail > 0) result.Warnings.Add($"{edgeFail} solid edge(s) could not be read (some joint lines may be missing)");
 
@@ -484,16 +509,13 @@ namespace MCG_3DPanel.Commands.Detail
                 if (union.ObjectId.IsNull) union.Dispose();
                 throw;
             }
-            if (apart.Count > 0)
-                result.Warnings.Add($"{apart.Count} solid(s) could not be merged ({string.Join(", ", apart.Select(m => m.Item.Type + " " + m.Item.Handle))}); lines they hide may still show");
-            int imp = 0, impFail = 0;
+            int impFail = 0;
             foreach (var m in united)
                 foreach (var c in m.Seams)
                 {
-                    try { union.ImprintEntity(c); imp++; }
+                    try { union.ImprintEntity(c); }
                     catch (System.Exception) { impFail++; }   // spike: vài cạnh eGeneralModelingFailure, vô hại
                 }
-            if (impFail > 0) result.Warnings.Add($"{impFail} of {imp + impFail} edge(s) could not be imprinted (some joint lines may be missing)");
 
             // 6. Section khối gộp: đường thấy = background + tangency (bỏ boundary của khối gộp)
             //    Khối gộp không cắt được ⇒ cắt từng tấm đã gộp (tấm gốc còn nguyên), nét khuất giữa các tấm do bước 6b bắn tia lọc.
@@ -522,11 +544,11 @@ namespace MCG_3DPanel.Commands.Detail
             occluders.AddRange(apart.Select(Of));
 
             var memberEdges = live.Select(m => (IList<IList<P2>>)m.Edges2D).ToList();
-            void Emit(Curve c, List<P2> pts)
+            void Emit(Curve c, List<P2> pts, int owner = -1)
             {
                 c.SetDatabaseDefaults(sec.Database);   // không trỏ tới layer/linetype chép tạm (bị xoá ở bước 7)
                 var dense = SectionCurveRules.Densify(pts, CoverStep);
-                int who = SectionCurveRules.Attribute(dense, memberEdges, Tol);
+                int who = owner >= 0 ? owner : SectionCurveRules.Attribute(dense, memberEdges, Tol);
                 result.Visible.Add(new EdgeCurve
                 {
                     Curve = c,
@@ -566,7 +588,27 @@ namespace MCG_3DPanel.Commands.Detail
                     for (int i = next; i < raw.Count; i++) if (!raw[i].IsDisposed) raw[i].Dispose();
                     throw;
                 }
+                // 6c. Section khối gộp có khi bỏ sót cạnh thấy, tuỳ thứ tự gộp (16P DET.1 2026-12-22: bracket đầu HP mất 2 cạnh bên)
+                //     ⇒ khúc cạnh riêng của từng tấm chưa có nét nào phủ mà tia thấy được thì vẽ bù.
+                var drawn = result.Visible.Select(v => (IList<P2>)Sample2(v.Curve))
+                    .Concat(result.Cut.Select(f => (IList<P2>)Closed(f.Outline))).ToList();
+                for (int i = 0; i < live.Count; i++)
+                    foreach (var own in live[i].Own)
+                    {
+                        Flatten(own);
+                        foreach (var p in occ.Missing(own, Sample2(own), drawn))
+                        {
+                            var pts = Sample2(p);
+                            Emit(p, pts, i);
+                            drawn.Add(pts);
+                        }
+                    }
                 if (job.IsSection) FindParallel(job, live, result, occ);   // trước Warn: "(t)" cũng bắn tia
+                // Gộp / in cạnh lỗi chỉ đáng báo khi 6b, 6c không bù được (không bắn tia được, hoặc nét kín phải giữ / bỏ nguyên):
+                // trước 2026-12-23 báo 16/17 hình của 17P dù mọi cạnh thấy đã được vẽ bù.
+                if (apart.Count > 0 && (!occ.Enabled || occ.ClosedKept > 0))
+                    result.Warnings.Add($"{string.Join(", ", apart.Select(m => m.Item.Type + " " + m.Item.Handle))} could not be merged with the rest, so lines hidden behind may still show");
+                if (impFail > 0 && (!occ.Enabled || occ.ClosedMissing > 0)) result.Warnings.Add("some joint lines may be missing");
                 Warn(result.Warnings, occ.Failures, "hidden-line check(s) failed; some hidden lines may still show");
             }
             if (!union.IsErased) union.Erase();   // khối gộp tạm (bước 5)
@@ -606,7 +648,7 @@ namespace MCG_3DPanel.Commands.Detail
             var blockers = live.Where(o => o.Item.Type == nameof(PartType.HP) || o.Item.Type == nameof(PartType.FlatBar))
                 .SelectMany(o => o.Edges2D).Select(e => (IList<P2>)e).ToList();
             // đầu tấm tì vào tấm bị cắt (nét trùng / chạm viền vết cắt) cũng không "$" — kỹ sư 2026-11-18, 9B-9B x = -82.5
-            var cutOutlines = result.Cut.Where(c => c.Outline != null && c.Outline.Count >= 3).Select(c => (IList<P2>)Closed(c.Outline)).ToList();
+            var cutOutlines = result.Cut.Where(c => !c.Lengthwise && c.Outline != null && c.Outline.Count >= 3).Select(c => (IList<P2>)Closed(c.Outline)).ToList();
             blockers.AddRange(cutOutlines);
             // "$" chỉ cho nét chạy suốt giữa 2 tấm đỡ (mẫu tay 2026-11-19): vết cắt + cạnh tấm nằm ngang (Top Plate / Flange /
             // Face Plate) song song mặt cắt
@@ -812,17 +854,17 @@ namespace MCG_3DPanel.Commands.Detail
         }
 
         /// <summary>Trục dài footprint: cắt ngang solid (chưa cắt hộp) ở Z giữa → MinAreaRect.</summary>
-        static (P2? axis, double width) FootAxis(Solid3d s, double z)
+        static (P2? axis, double width, double length) FootAxis(Solid3d s, double z)
         {
             var pts = new List<P2>();
             using (Region r = s.GetSection(new Plane(new Point3d(0, 0, z), Vector3d.ZAxis)))
             {
-                if (r == null) return (null, 0);
+                if (r == null) return (null, 0, 0);
                 Consume(ExplodeRegion(r), c => pts.AddRange(Sample3(c).Select(XY)));
             }
-            if (pts.Count < 3) return (null, 0);
+            if (pts.Count < 3) return (null, 0, 0);
             var rect = SectionMarkRules.MinAreaRect(pts);
-            return (rect.axis, rect.width);
+            return (rect.axis, rect.width, rect.length);
         }
 
         static List<Curve> ExplodeRegion(Region r)
@@ -879,6 +921,18 @@ namespace MCG_3DPanel.Commands.Detail
                 else { try { ent = Curve.CreateFromGeCurve(nc); } catch (System.Exception) { ent = null; } }
             }
             return ent ?? new Line(gc.StartPoint, gc.EndPoint);
+        }
+
+        /// <summary>Khoá thứ tự của 1 cạnh: khung bao làm tròn 0.001 mm. Không đọc được khung ⇒ xếp cuối.</summary>
+        static string SeamKey(Curve c)
+        {
+            try
+            {
+                var e = c.GeometricExtents;
+                return string.Join("|", new[] { e.MinPoint.X, e.MinPoint.Y, e.MinPoint.Z, e.MaxPoint.X, e.MaxPoint.Y, e.MaxPoint.Z }
+                    .Select(v => v.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));
+            }
+            catch (Autodesk.AutoCAD.Runtime.Exception) { return "~"; }
         }
 
         /// <summary>Điểm trên đường cong theo sai số dây cung 0.1 (Line: 2 đầu; Polyline: theo từng đoạn).</summary>
@@ -951,6 +1005,9 @@ namespace MCG_3DPanel.Commands.Detail
             readonly double sgn;
             readonly bool enabled;
             public int Failures;
+            public bool Enabled => enabled;
+            public int ClosedKept;      // nét kín khuất một phần, vẽ nguyên
+            public int ClosedMissing;   // cạnh kín thấy được mà chưa có nét phủ, không vẽ bù
 
             public Occluder(Job job, IEnumerable<Solid3d> solids, IEnumerable<Curve> seamCurves)
             {
@@ -988,9 +1045,40 @@ namespace MCG_3DPanel.Commands.Detail
                 }, OccStep, OccInset, OccRefine, OccMinLen);
                 if (spans.Count == 1 && spans[0].S0 <= 1e-9 && spans[0].S1 >= len - 1e-9) return null;
                 if (spans.Count == 0) return new List<Curve>();
-                if (c.Closed) return null;   // nét kín khuất một phần: giữ nguyên (hiếm; tách kín dễ sai)
+                if (c.Closed) { ClosedKept++; return null; }   // nét kín khuất một phần: giữ nguyên (hiếm; tách kín dễ sai)
                 try { return Split(c, len, spans); }
                 catch (System.Exception) { Failures++; return null; }
+            }
+
+            /// <summary>Các khúc của <paramref name="c"/> thấy được mà không nét nào trong <paramref name="drawn"/> phủ (bản chép mới).
+            /// Đường kín / không lọc được ⇒ rỗng.</summary>
+            public List<Curve> Missing(Curve c, List<P2> pts, List<IList<P2>> drawn)
+            {
+                var none = new List<Curve>();
+                if (!enabled || pts.Count < 2) return none;
+                if (c.Closed)
+                {
+                    var own = OcclusionRules.Near(pts, drawn, Tol);
+                    double all = OcclusionRules.Length(pts);
+                    if (all >= OccMinLen && Enumerable.Range(0, 8).Select(k => OcclusionRules.At(pts, all * (k + 0.5) / 8))
+                            .Any(q => !OcclusionRules.Alongside(q.Item1, q.Item2, own, Tol, OccSeamDeg) && VisibleAt(q.Item1, q.Item2))) ClosedMissing++;
+                    return none;
+                }
+                if (c is Spline)
+                    using (var pl = ToPolyline(pts)) return Missing(pl, pts, drawn);
+                double len = OcclusionRules.Length(pts);
+                if (len < OccMinLen) return none;
+                // Phủ = có nét chạy DỌC tại đó; nét chỉ cắt ngang / chạm đầu không tính (không thì đầu khúc bù bị cụt 0.5 mm)
+                var near = OcclusionRules.Near(pts, drawn, Tol);
+                var spans = OcclusionRules.VisibleSpans(len, s =>
+                {
+                    var (p, d) = OcclusionRules.At(pts, s);
+                    return !OcclusionRules.Alongside(p, d, near, Tol, OccSeamDeg) && VisibleAt(p, d);
+                }, CoverStep, OccInset, OccRefine, OccMinLen);
+                if (spans.Count == 0) return none;
+                if (spans.Count == 1 && spans[0].S0 <= 1e-9 && spans[0].S1 >= len - 1e-9) return new List<Curve> { (Curve)c.Clone() };
+                try { return Split(c, len, spans) ?? none; }
+                catch (System.Exception) { Failures++; return none; }
             }
 
             static List<Curve> Split(Curve c, double len, List<(double S0, double S1)> spans)

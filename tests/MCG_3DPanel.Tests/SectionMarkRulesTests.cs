@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using MCG_3DPanel.Services.Detail;
 using Xunit;
 
@@ -36,4 +37,22 @@ public class SectionMarkRulesTests
         Assert.Equal(1.0, Math.Sqrt(r.axis.X * r.axis.X + r.axis.Y * r.axis.Y), 6);
         Assert.Equal(1.0, Math.Abs(r.axis.X * c + r.axis.Y * s), 6);
     }
+
+    static List<P2> Box(double w, double h) => new List<P2> { new P2(0, 0), new P2(w, 0), new P2(w, h), new P2(0, h) };
+
+    [Fact]
+    public void Lengthwise_WebCutAlongItsThickness() =>
+        Assert.True(SectionMarkRules.IsLengthwise(new P2(-1, 0), 8, new P2(1, 0), Box(900, 500)));
+
+    [Fact]
+    public void Lengthwise_NotForWebCutAcross() =>
+        Assert.False(SectionMarkRules.IsLengthwise(new P2(0, 1), 8, new P2(1, 0), Box(8, 500)));
+
+    [Fact]
+    public void Lengthwise_NotForFlatFlangeCutAlongItsLength() =>   // tấm nằm: footprint rộng 150, vết cắt chỉ dày 20
+        Assert.False(SectionMarkRules.IsLengthwise(new P2(1, 0), 150, new P2(1, 0), Box(900, 20)));
+
+    [Fact]
+    public void Lengthwise_NotWithoutFootprint() =>
+        Assert.False(SectionMarkRules.IsLengthwise(null, 0, new P2(1, 0), Box(900, 500)));
 }

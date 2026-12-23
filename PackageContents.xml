@@ -9,7 +9,7 @@
         ModuleName="./Contents/MCG_3DPanel.dll"
         LoadOnAutoCADStartup="True" LoadOnCommandInvocation="True">
       <Commands GroupName="MCG_3DPanel_Cmds">
-        <Command Global="MCG_Build3DPanel" Local="MCG_Build3DPanel"/>
+        <Command Global="MCG_3DPanel" Local="MCG_3DPanel"/>
       </Commands>
     </ComponentEntry>
   </Components>

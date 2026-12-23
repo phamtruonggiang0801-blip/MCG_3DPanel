@@ -55,7 +55,7 @@ namespace MCG_3DPanel.Commands
                 { "solidCount", builds.Sum(b => b.Solids.Count) },
                 { "panels", builds.Select(b => (object)BuildPanelJson(b)).ToList() },
             };
-            File.WriteAllText(path, JsonWriter.Serialize(root), System.Text.Encoding.UTF8);
+            File.WriteAllText(path, JsonWriter.Serialize(root), new System.Text.UTF8Encoding(false));
         }
 
         /// <summary>1 panel trong report lô Build.</summary>
@@ -185,7 +185,7 @@ namespace MCG_3DPanel.Commands
                 { "hpCount", result.OfType(PartType.HP).Count() },
                 { "parts", parts },
             };
-            File.WriteAllText(path, JsonWriter.Serialize(root), System.Text.Encoding.UTF8);
+            File.WriteAllText(path, JsonWriter.Serialize(root), new System.Text.UTF8Encoding(false));
         }
 
         private static object Round(double? v) => v.HasValue ? (object)Math.Round(v.Value, 1) : null;

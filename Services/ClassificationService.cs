@@ -97,18 +97,25 @@ namespace MCG_3DPanel.Services
                 // (xác nhận kỹ sư 2026-09-04). Nhận diện: polyline AM_0 phủ ~toàn panel + đặc, mà Top Plate
                 // layer-0 (nếu có) nhỏ hơn hẳn. Mốc Ø80 layer-0 nằm trong boong = lỗ khoét boong → CutOut.
                 PanelPart deckOnAm0 = FindFullSpanPlate(am0, all);
-                bool deckPromoted = deckOnAm0 != null && (top == null || top.Area < deckOnAm0.Area * 0.25);
+                bool deckPromoted = deckOnAm0 != null && (top == null || top.Area < deckOnAm0.Area * BlockRoles.SmallPlateRatio);
+                bool InTop(PanelPart x) => BlockRoles.In(x.Owners, roles.TopPlate);   // cùng block vai trò Top Plate (tầng bất kỳ)
                 if (deckPromoted)
                 {
-                    foreach (var p in topCands)   // mốc/loop layer-0 trong boong = lỗ khoét
-                        if (ClassifyUtil.StrictlyInside(p, deckOnAm0, ClassifyUtil.EDGE_TOL))
+                    // Mốc/loop layer-0 trong boong = lỗ khoét — chỉ của block Top Plate: mảnh layer-0 của fitting trong Structure (CNR75) không
+                    // được khoét rãnh vào boong.
+                    foreach (var p in topCands)
+                        if (InTop(p) && ClassifyUtil.StrictlyInside(p, deckOnAm0, ClassifyUtil.CUTOUT_EDGE_TOL))
                         {
                             bool isOldTop = ReferenceEquals(p, top);
                             p.Type = PartType.CutOut;
                             if (!isOldTop) result.Parts.Add(p);
                         }
-                    if (top != null && top.Type == PartType.TopPlate)
-                        top.Type = PartType.Unknown;   // mốc layer-0 cũ KHÔNG nằm trong boong → không dựng
+                    bool oldTopIsHole = top != null && top.Type == PartType.CutOut;
+                    if (top != null && !oldTopIsHole)
+                    {
+                        top.Type = PartType.Unknown;   // không phải lỗ của boong (mốc ngoài biên, mảnh fitting) → không dựng,
+                        result.Parts.Remove(top);      // và không báo "not built"
+                    }
 
                     deckOnAm0.Type = PartType.TopPlate;
                     result.TopPlate = deckOnAm0;
@@ -116,11 +123,10 @@ namespace MCG_3DPanel.Services
                     am0.Remove(deckOnAm0);
                     result.Notes.Add($"[ClassificationService] Top Plate = polyline AM_0 {deckOnAm0.Id.Handle} " +
                         $"(phủ toàn panel, area {deckOnAm0.Area:0}) — layer \"0\" chỉ có mốc nhỏ" +
-                        (top != null ? $" ({top.Id.Handle})" : "") + " → xử lý là CutOut. (701-series: boong vẽ ở AM_0)");
+                        (top != null ? $" ({top.Id.Handle}) → {(oldTopIsHole ? "xử lý là CutOut" : "bỏ qua")}" : "") + ". (701-series: boong vẽ ở AM_0)");
                     top = deckOnAm0;
                 }
 
-                bool InTop(PanelPart x) => BlockRoles.In(x.Owners, roles.TopPlate);   // cùng block vai trò Top Plate (tầng bất kỳ)
                 var faceplates = result.OfType(PartType.FacePlate).ToList();
                 var longWebs = am0.Where(p => p.MemberLength > ClassifyUtil.WEB_MIN_LEN).ToList();
 
@@ -129,7 +135,7 @@ namespace MCG_3DPanel.Services
                     foreach (var p in topCands)
                     {
                         if (ReferenceEquals(p, top)) continue;
-                        if (InTop(p) && ClassifyUtil.StrictlyInside(p, top, ClassifyUtil.EDGE_TOL))
+                        if (InTop(p) && ClassifyUtil.StrictlyInside(p, top, ClassifyUtil.CUTOUT_EDGE_TOL))
                         { p.Type = PartType.CutOut; result.Parts.Add(p); }
                     }
 
@@ -141,7 +147,7 @@ namespace MCG_3DPanel.Services
                 // Unknown ở bước này nên chỉ dùng hình học; loại lỗ khoét = cùng block Top Plate + nằm hẳn
                 // trong biên, đúng điều kiện CutOut ở vòng am0). Không member nào cắt ngang → giữ nguyên.
                 var fbCrossers = am0.Where(p => !(top != null && InTop(p)
-                        && ClassifyUtil.StrictlyInside(p, top, ClassifyUtil.EDGE_TOL))).ToList();
+                        && ClassifyUtil.StrictlyInside(p, top, ClassifyUtil.CUTOUT_EDGE_TOL))).ToList();
                 fbParts = FlatBarSplitter.Split(fbParts, hpParts, fbCrossers);
                 result.Parts.AddRange(fbParts);
 
@@ -161,7 +167,7 @@ namespace MCG_3DPanel.Services
                 // thật) nên rủi ro đó không còn.)
                 foreach (var p in am0)
                 {
-                    if (top != null && InTop(p) && ClassifyUtil.StrictlyInside(p, top, ClassifyUtil.EDGE_TOL))
+                    if (top != null && InTop(p) && ClassifyUtil.StrictlyInside(p, top, ClassifyUtil.CUTOUT_EDGE_TOL))
                     { p.Type = PartType.CutOut; result.Parts.Add(p); continue; }
 
                     if (PlateDetector.IsBackingPlate(p, faceplates, longWebs))

@@ -91,5 +91,25 @@ namespace MCG_3DPanel.Tests
             var r = OcclusionRules.VisibleSpans(100, s => s > 99.6, 25, 0.1, 12, 1);
             Assert.Empty(r);
         }
+    
+    [Fact]
+    public void Alongside_NeedsAParallelLineAtThatVeryPoint()
+    {
+        var line = new List<P2> { new P2(10, 0), new P2(50, 0) };
+        var polys = new IList<P2>[] { line };
+        Assert.True(OcclusionRules.Alongside(new P2(20, 0.4), new P2(1, 0), polys, 0.5, 10));
+        Assert.False(OcclusionRules.Alongside(new P2(9.6, 0), new P2(1, 0), polys, 0.5, 10));   // nét chỉ bắt đầu sau đó 0.4
+        Assert.False(OcclusionRules.Alongside(new P2(20, 0), new P2(0, 1), polys, 0.5, 10));    // cắt ngang
+        Assert.False(OcclusionRules.Alongside(new P2(20, 0.6), new P2(1, 0), polys, 0.5, 10));
     }
+
+    [Fact]
+    public void Near_KeepsOnlyPolylinesTouchingTheBox()
+    {
+        var me = new List<P2> { new P2(0, 0), new P2(10, 0) };
+        var touch = new List<P2> { new P2(10.4, -5), new P2(10.4, 5) };
+        var far = new List<P2> { new P2(12, -5), new P2(12, 5) };
+        Assert.Equal(new IList<P2>[] { touch }, OcclusionRules.Near(me, new IList<P2>[] { touch, far }, 0.5));
+    }
+}
 }

@@ -16,13 +16,6 @@ namespace MCG_3DPanel.Tests
         static DetailRecord Rec(DetailKind k, string panel, int n, string letter = "") =>
             new DetailRecord { Kind = k, Panel = panel, Number = n, Letter = letter };
 
-        [Fact]
-        public void UpdateCommand_AllowedFromPalette()
-        {
-            Assert.True(DetailCommandRules.IsCommand("MCG_DetailUpdate"));
-            Assert.False(DetailCommandRules.IsCommand("MCG_DetailUpdate ERASE"));
-        }
-
         // ─── Phát hiện thay đổi ────────────────────────────────────────────────
 
         [Fact]
@@ -156,7 +149,7 @@ namespace MCG_3DPanel.Tests
         [Fact]
         public void Messages_Verbatim()
         {
-            Assert.Equal("Update 3 details? Changes you made inside these blocks will be replaced; everything outside them is kept.",
+            Assert.Equal("Update 3 details? Changes you made inside these blocks will be replaced. Dimensions and notes made by the tool are refreshed; what you drew, moved or erased outside stays as it is.",
                 DetailUpdateRules.ConfirmQuestion(3));
             Assert.Equal("boundary of DETAIL 2 was erased — used the stored region", DetailUpdateRules.ErasedNote(2));
             Assert.Equal("1A-1A: the cut line no longer crosses structure",
@@ -169,6 +162,11 @@ namespace MCG_3DPanel.Tests
             Assert.Equal("Updated 3 details (changed: DETAIL 1, 1A-1A). Check dimensions on changed details.",
                 DetailUpdateRules.Status(3, new[] { "DETAIL 1", "1A-1A" }, null));
             Assert.Equal("Updated 2 details (no changes).", DetailUpdateRules.Status(2, new string[0], null));
+            Assert.Equal(new[] { "some joint lines may be missing (DETAIL 5, 2A-2A)", "x (2A-2A)" }, DetailUpdateRules.Grouped(new[]
+            {
+                ("DETAIL 5", "some joint lines may be missing"), ("2A-2A", "some joint lines may be missing"), ("2A-2A", "x"),
+                ("2A-2A", "some joint lines may be missing"), ("3A-3A", ""),
+            }));
             Assert.Equal("Updated 1 detail (no changes). Notes: boundary of DETAIL 1 was erased — used the stored region.",
                 DetailUpdateRules.Status(1, null, new[] { DetailUpdateRules.ErasedNote(1) }));
         }

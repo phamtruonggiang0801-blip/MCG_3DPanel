@@ -14,14 +14,13 @@ using MCG_3DPanel.Services.Corrections;
 using MCG_3DPanel.UI;
 
 [assembly: ExtensionApplication(typeof(MCG_3DPanel.Commands.PanelCommands))]
-[assembly: CommandClass(typeof(MCG_3DPanel.Commands.PanelCommands))]
 
 namespace MCG_3DPanel.Commands
 {
     /// <summary>
     /// Vòng đời plugin + ĐIỀU PHỐI thao tác Build của Palette.
-    /// Chỉ 1 lệnh cho người dùng: <c>MCG_Build3DPanel</c> (mở Palette).
-    /// Việc phụ tách riêng: xuất file → <see cref="ReportOutput"/>; dump bản vẽ → <see cref="DrawingDumpCommand"/>.
+    /// Lệnh duy nhất <c>MCG_3DPanel</c> (mở Palette) ở <see cref="MainCommand"/>.
+    /// Việc phụ tách riêng: xuất file → <see cref="ReportOutput"/>.
     /// Xem skill module-per-object.
     /// </summary>
     public class PanelCommands : IExtensionApplication
@@ -32,15 +31,11 @@ namespace MCG_3DPanel.Commands
         public void Initialize()
         {
             var ed = Application.DocumentManager?.MdiActiveDocument?.Editor;
-            ed?.WriteMessage($"\n{LOG_PREFIX} Loaded. Type MCG_Build3DPanel to open the palette.\n");
+            ed?.WriteMessage($"\n{LOG_PREFIX} Loaded. Type {MainCommand.Name} to open the palette.\n");
             Debug.WriteLine($"{LOG_PREFIX} ===== Plugin kích hoạt THÀNH CÔNG =====");
         }
 
         public void Terminate() => Debug.WriteLine($"{LOG_PREFIX} Plugin đóng.");
-
-        /// <summary>Mở WPF Palette chính.</summary>
-        [CommandMethod("MCG_Build3DPanel")]
-        public void ShowPalette() => PaletteManager.Instance.Show();
 
         // ─── Thao tác từ Palette ──────────────────────────────────────────
 
@@ -258,10 +253,16 @@ namespace MCG_3DPanel.Commands
                         {
                             build.Kept = true;
                             SaveBuildReport(new List<BuildResult> { build });   // TRƯỚC khi giải phóng database (report đọc solid)
-                            keptBak = Panel3DFile.MoveOldBakAside(job.Target);
-                            saving = true;
-                            if (keptBak != null) Say($"\n{LOG_PREFIX} The existing .bak of {file} was kept as {keptBak}.\n");
-                            db.SaveAs(job.Target, true, DwgVersion.Current, db.SecurityParameters);
+                            if (build.ReportPath != null) WritePanelMeta(db, build);   // mở lại file vẫn chỉ đúng report (BUG-07)
+                            // Update: file đích là bản nháp vừa tạo, bản cũ đã nằm ở <tên>.<giờ>.bak ⇒ lưu không sinh .bak và không đụng .bak
+                            // thường của người dùng (BUG-08: trước đây mỗi lượt Update ra 2 file .bak có giờ).
+                            if (!job.Update)
+                            {
+                                keptBak = Panel3DFile.MoveOldBakAside(job.Target);
+                                saving = true;
+                                if (keptBak != null) Say($"\n{LOG_PREFIX} The existing .bak of {file} was kept as {keptBak}.\n");
+                            }
+                            db.SaveAs(job.Target, !job.Update, DwgVersion.Current, db.SecurityParameters);
                         }
                     }
                     built = true;
@@ -302,7 +303,8 @@ namespace MCG_3DPanel.Commands
             catch (System.Exception ex) { return $"The block roles could not be saved in the drawing ({ex.Message})."; }
         }
 
-        /// <summary>Ghi vai trò lên block panel ở BẢN VẼ 2D nguồn (khoá document đó) — phương án A spec 2026-11-20 block-roles. Không ném.</summary>
+        /// <summary>Ghi vai trò lên block panel ở BẢN VẼ 2D nguồn (khoá document đó) — phương án A spec 2026-11-20 block-roles, chỉ khi cần
+        /// (<see cref="Services.Classify.BlockRoles.ShouldStore"/>: checklist I1, Build không làm bản 2D thành "chưa lưu"). Không ném.</summary>
         private static void Write2DRoles(ObjectId refId2D, Services.Classify.RoleSet roles)
         {
             try
@@ -311,10 +313,15 @@ namespace MCG_3DPanel.Commands
                 foreach (Document d in Application.DocumentManager) if (d.Database == refId2D.Database) { src = d; break; }
                 if (src == null) return;
                 ObjectId btr;
+                using (Transaction tr = src.Database.TransactionManager.StartOpenCloseTransaction())
+                {
+                    var br = (BlockReference)tr.GetObject(refId2D, OpenMode.ForRead);
+                    btr = br.BlockTableRecord;
+                    var saved = Services.Classify.RoleSet.FromJson(CorrectionXRecord.Read(tr, btr, CorrectionXRecord.RolesKey));
+                    if (!Services.Classify.BlockRoles.ShouldStore(saved, roles, PartCollector.GetName(tr, br))) return;
+                }
                 using (src.LockDocument())
                 {
-                    using (Transaction tr = src.Database.TransactionManager.StartOpenCloseTransaction())
-                        btr = ((BlockReference)tr.GetObject(refId2D, OpenMode.ForRead)).BlockTableRecord;
                     string err = WriteRoles(src.Database, btr, roles);
                     if (err != null) Say($"\n{LOG_PREFIX} {err}\n");
                 }
@@ -401,6 +408,8 @@ namespace MCG_3DPanel.Commands
             {
                 Panel3DFile.DeleteOwnBak(job.Target, saving);
                 Say($"\n{LOG_PREFIX} The previous version of {file} was kept as {Path.GetFileName(backup)}.\n");
+                int recycled = Panel3DFile.RecycleOldBackups(job.Target);
+                if (recycled > 0) Say($"\n{LOG_PREFIX} {recycled} older backup(s) of {file} moved to the Recycle Bin; the newest {Panel3DFile.BackupsKept} are kept.\n");
                 if (carry.RemapNote != null)
                 {
                     // Dòng "n dropped" (mất chỉnh sửa) là cảnh báo; dời base point chỉ là thông tin — không tô đỏ (kỹ sư 2026-11-20).
@@ -639,7 +648,8 @@ namespace MCG_3DPanel.Commands
                 stored.UnionWith(merges.SelectMany(g => g));
                 stored.UnionWith(splits);
                 var partKeys = new HashSet<string>(build.ClassifiedParts.Select(p => p.SourceKey).Where(k => k != null));
-                int n = Panel3DPath.CountUnmatched(stored, partKeys);
+                var last = new HashSet<string>(carry.Meta.Solids.SelectMany(s => new[] { s.PartKey, s.DeleteKey }).Where(k => !string.IsNullOrEmpty(k)));
+                int n = Panel3DPath.CountUnmatched(stored, partKeys, last);
                 if (n > 0) run.Problems.Add($"{n} edits no longer match the 2D drawing.");
             }
             catch (System.Exception ex)
@@ -858,7 +868,7 @@ namespace MCG_3DPanel.Commands
         private static bool _sendScheduled;
 
         /// <summary>
-        /// Gọi từ Palette (modeless): xếp yêu cầu rồi chạy lệnh nội bộ <c>MCG_Rebuild3DPanel</c> — chạy như 1 LỆNH
+        /// Gọi từ Palette (modeless): xếp yêu cầu rồi chạy qua lệnh <see cref="MainCommand"/> — chạy như 1 LỆNH
         /// nên cả lần rebuild là 1 bước Undo, và AutoCAD tự khoá document. Đang có lệnh khác chạy ⇒ chờ
         /// Application.Idle rồi mới gửi (gửi ngay sẽ gõ chữ vào prompt của lệnh đang chạy).
         /// </summary>
@@ -880,7 +890,11 @@ namespace MCG_3DPanel.Commands
         }
 
         /// <summary>Bản vẽ sắp đóng: bỏ yêu cầu rebuild còn treo của nó (ObjectId sắp không còn hợp lệ).</summary>
-        internal static void ForgetDatabase(Database db) => _pending.RemoveAll(b => b.SourceRefId.Database == db);
+        internal static void ForgetDatabase(Database db)
+        {
+            _pending.RemoveAll(b => b.SourceRefId.Database == db);
+            MainCommand.ForgetDatabase(db);
+        }
 
         private static void ScheduleSend()
         {
@@ -907,11 +921,10 @@ namespace MCG_3DPanel.Commands
             if (CadPick.IsPicking || !doc.Editor.IsQuiescent) return;
             Application.Idle -= SendWhenIdle;
             _sendScheduled = false;
-            doc.SendStringToExecute("MCG_Rebuild3DPanel ", true, false, false);
+            MainCommand.Send(doc, RunPendingRebuilds);
         }
 
-        [CommandMethod("MCG_Rebuild3DPanel", CommandFlags.NoHistory)]
-        public void RebuildCommand()
+        private static void RunPendingRebuilds()
         {
             Document doc = Application.DocumentManager.MdiActiveDocument;
             var batch = _pending.Where(b => b.SourceRefId.Database == doc.Database).ToList();
@@ -954,8 +967,8 @@ namespace MCG_3DPanel.Commands
             }
             if (neu.Solids.Count == 0)   // xoá hết solid (Delete) vẫn hợp lệ — chỉ coi là lỗi khi KHÔNG dựng được gì
             {
-                EraseBuild(db, neu);
-                Rebuilt?.Invoke(old, null, Tail("Rebuild produced no solids — previous 3D kept."));
+                string eraseErr = EraseBuild(db, neu);
+                Rebuilt?.Invoke(old, null, Tail("Rebuild produced no solids — previous 3D kept." + (eraseErr != null ? "  " + eraseErr : "")));
                 return;
             }
 
@@ -1004,7 +1017,10 @@ namespace MCG_3DPanel.Commands
             // Có part hỏng / cảnh báo ⇒ ghi report riêng cho lần rebuild này để thông báo "see …json" trỏ đúng file
             // chứa lỗi (review I1). Không lỗi ⇒ không sinh file mới trên Desktop mỗi lần sửa.
             if (neu.Warnings.Count > 0 || neu.Parts.Any(p => !p.Built && p.Type != "Unknown"))
+            {
                 SaveBuildReport(new List<BuildResult> { neu });
+                if (neu.ReportPath != null) WritePanelMeta(db, neu);
+            }
             string msg = replaceError == null
                 ? $"Rebuilt {neu.PanelBlockName} in {neu.BuildSeconds:0.0} s."
                 : $"Rebuilt {neu.PanelBlockName}, but the previous 3D block could not be replaced: {replaceError}";
@@ -1042,6 +1058,7 @@ namespace MCG_3DPanel.Commands
                     SourceRefHandle = build.SourceRefId.IsNull ? "" : build.SourceRefId.Handle.ToString(),
                     SourceBtrHandle = build.SourceBtrId.IsNull ? "" : build.SourceBtrId.Handle.ToString(),
                     SourcePath = build.SourcePath ?? "",
+                    ReportPath = build.ReportPath ?? "",
                     SourceFingerprint = Fingerprint3D(db, build),
                     Input = build.Input,
                     Position = (int)build.Position,
@@ -1059,6 +1076,7 @@ namespace MCG_3DPanel.Commands
                         FlipKey = s.FlipKey ?? "",
                         DeleteKey = s.DeleteKey ?? "",
                         Code = s.Code ?? "",
+                        PartCode = s.Part?.Code ?? "",
                         Deleted = s.Deleted,
                         SnipLo = s.Part?.SnipLo ?? false,
                         SnipHi = s.Part?.SnipHi ?? false,
@@ -1100,17 +1118,24 @@ namespace MCG_3DPanel.Commands
             catch { return false; }
         }
 
-        private static void EraseBuild(Database db, BuildResult build)
+        /// <summary>Xoá block 3D rỗng vừa dựng. Trả thông báo khi không xoá được (block rỗng còn trong file), null khi xong — không nuốt
+        /// lỗi im lặng (checklist D).</summary>
+        private static string EraseBuild(Database db, BuildResult build)
         {
-            using (Transaction tr = db.TransactionManager.StartTransaction())
+            try
             {
-                try
+                using (Transaction tr = db.TransactionManager.StartTransaction())
                 {
                     ((Entity)tr.GetObject(build.BlockRefId, OpenMode.ForWrite)).Erase();
                     ((BlockTableRecord)tr.GetObject(build.BtrId, OpenMode.ForWrite)).Erase();
+                    tr.Commit();
                 }
-                catch { }
-                tr.Commit();
+                return null;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.WriteLine($"{LOG_PREFIX} EraseBuild: {ex}");
+                return $"The empty 3D block {build.BlockName} could not be removed ({ex.Message}) — erase it by hand.";
             }
         }
 

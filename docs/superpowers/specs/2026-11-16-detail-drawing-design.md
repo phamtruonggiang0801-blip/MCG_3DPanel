@@ -174,7 +174,7 @@ Rejected:
 | Section mark arrows + letter | `AM_10` (text h 30); arrows linetype `Continuous` (AM_10 is dashed) |
 | Titles | block `DETAIL TITLE`, layer 0, scale 10 (attribute TITLE, underlined) |
 | Continuous symbol + thickness text | `AM_5` (block `Continious symbol`, text) |
-| Detail name on the plan (leader note) | `AM_5`: Leader (AM_ISO) + MText h 150 colour 2 |
+| Detail name on the plan (leader note) | `AM_5`: Mechanical Leader Note (`AMDTNOTE`), scale 50 (text h 150), no arrowhead |
 | Weld trace mark `$` | `AM_10`, MText h 35 |
 
 In a section, the far face of the clip box (parallel to the cut) does not make breaks: its edges project onto the picture without depth and would wrongly mark lines in front as breaks (9B-9B, 2026-11-18).
@@ -207,7 +207,8 @@ In a section, the far face of the clip box (parallel to the cut) does not make b
 - **Section mark arrows** sit **outside** the DET picture: the cut line is extended past the extents of the DET
   content by 250 (samples: 240–330), arrows at those ends.
 - **AM_8** also applies to cut HP webs in the Detail Plan (*my call*: everything cut gets marked).
-- Existing layers / dim styles / text styles only — create none (as Plan View). Symbol blocks missing from the drawing
+- Existing dim styles / text styles only — create none (as Plan View). A missing standard `Mechanical-AM_n` layer is created
+  with the company settings and noted (2026-12-23: raw sheet CAS-0062241 has no `AM_2`, the command refused to run). Symbol blocks missing from the drawing
   follow the Plan View fallback: drawing → `CAS.dwt` → tool-drawn shape.
 - Tool entities and blocks carry XData (`MCG3D_DETAIL`) with: panel, kind (plan / section / view), number/letter,
   region (rectangle/circle in 2D coordinates), cut line + viewing side, scale. Update Details is driven by it.
@@ -225,7 +226,7 @@ In a section, the far face of the clip box (parallel to the cut) does not make b
 - Leaving partial geometry after Esc or an error.
 - Dropping 3D features (collar, scallop, snip, chamfer) to look like the hand sample.
 - Erasing user work outside tool blocks on Update.
-- Creating layers / styles.
+- Creating styles, or changing existing layers.
 
 ## Decisions (engineer, 2026-11-16)
 

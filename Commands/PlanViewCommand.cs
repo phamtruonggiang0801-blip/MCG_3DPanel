@@ -9,8 +9,6 @@ using MCG_3DPanel.Services;
 using MCG_3DPanel.Services.PlanView;
 using MCG_3DPanel.UI;
 
-[assembly: CommandClass(typeof(MCG_3DPanel.Commands.PlanViewCommand))]
-
 namespace MCG_3DPanel.Commands
 {
     /// <summary>Create Drawing ▸ Plan View (spec 2026-11-10): từ file 3D đang mở, ghi nhãn, ký hiệu, kích thước, mặt cắt X-X/Y-Y,
@@ -18,30 +16,23 @@ namespace MCG_3DPanel.Commands
     public class PlanViewCommand
     {
         public static event Action<string, bool> Finished;
-        private static Document _doc3D;
 
-        /// <summary>Gọi từ palette: chạy lệnh trong ngữ cảnh lệnh của document 3D đang active.</summary>
+        /// <summary>Gọi từ palette khi đang ở file 3D. Chạy THẲNG trong ngữ cảnh ứng dụng như <see cref="UpdateChain"/> (mở và chuyển sang
+        /// bản vẽ 2D giữa chừng ⇒ không được là lệnh của file 3D); khoá mang tên trong WriteInto giữ 1 bước Undo.</summary>
         public static void Request()
         {
-            Document doc = Application.DocumentManager.MdiActiveDocument;
-            if (doc == null) return;
-            _doc3D = doc;
-            doc.SendStringToExecute("MCG_PlanView ", true, false, false);
-        }
-
-        [CommandMethod("MCG_PlanView", CommandFlags.Session)]
-        public void Run()
-        {
-            Document doc3D = _doc3D ?? Application.DocumentManager.MdiActiveDocument;
-            _doc3D = null;
+            Document doc3D = Application.DocumentManager.MdiActiveDocument;
             if (doc3D == null) return;
-            try { Finish(Create(doc3D), false); }
-            catch (StopException stop) { Finish(stop.Message, true); }
+            if (PanelCommands.IsBuilding || UpdateChain.Running) { Finish("A build or update is running — try again when it finishes.", true); return; }
+            string busy = MainCommand.Refusal(doc3D);
+            if (busy != null) { Finish(busy, true); return; }
+            try { FinishWhenIdle(Create(doc3D), false); }
+            catch (StopException stop) { FinishWhenIdle(stop.Message, true); }
             catch (System.Exception ex)
             {
                 // Lỗi lập trình: stack trace đầy đủ (kèm số dòng — bản Debug có pdb) ra dòng lệnh để báo lại; status chỉ dòng ngắn.
                 try { Application.DocumentManager.MdiActiveDocument?.Editor?.WriteMessage("\n[MCG_3DPanel] Plan View error detail:\n" + ex + "\n"); } catch { }
-                Finish("Plan View failed: " + ex.Message + " (details on the command line)", true);
+                FinishWhenIdle("Plan View failed: " + ex.Message + " (details on the command line)", true);
             }
         }
 
@@ -171,6 +162,19 @@ namespace MCG_3DPanel.Commands
         /// <summary>Nguồn định lấy block (cho thông báo lỗi): template / tự vẽ / đã có trong bản vẽ.</summary>
         private static string Origin(PlanViewBlockSource.Plan plan, string block)
             => plan.FromTemplate.Contains(block) ? " (from CAS.dwt)" : plan.Drawn.Contains(block) ? " (drawn by the tool)" : " (was in the drawing)";
+
+        /// <summary>Báo SAU khi AutoCAD rảnh: vừa chuyển sang bản 2D, các tab còn nạp lại và sẽ đè câu báo nếu báo ngay.</summary>
+        private static void FinishWhenIdle(string msg, bool error)
+        {
+            EventHandler once = null;
+            once = (s, e) =>
+            {
+                Application.Idle -= once;
+                try { Finish(msg, error); }
+                catch (System.Exception ex) { System.Diagnostics.Debug.WriteLine("[MCG_3DPanel] Plan View message: " + ex.Message); }
+            };
+            Application.Idle += once;
+        }
 
         private static void Finish(string msg, bool error)
         {

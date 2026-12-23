@@ -95,7 +95,7 @@ namespace MCG_3DPanel.Commands
             string outPath = string.IsNullOrEmpty(db.Filename)
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "drawing.dump.json")
                 : Path.ChangeExtension(db.Filename, ".dump.json");
-            File.WriteAllText(outPath, JsonWriter.Serialize(root), Encoding.UTF8);
+            File.WriteAllText(outPath, JsonWriter.Serialize(root), new UTF8Encoding(false));
             ed.WriteMessage($"\n{LOG_PREFIX} Dump JSON: {outPath}\n");
             string openErr = ReportOutput.OpenFile(outPath);
             if (openErr != null) ed.WriteMessage($"{LOG_PREFIX} Could not open the file: {openErr}\n");

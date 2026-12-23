@@ -16,6 +16,8 @@ namespace MCG_3DPanel.Services.Corrections
         public string FlipKey { get; set; } = "";
         public string DeleteKey { get; set; } = "";
         public string Code { get; set; } = "";
+        /// <summary>Mã của part 2D lúc dựng (bracket "OB1", "BF"…) cho ghi chú tấm trên Detail. File dựng trước 2026-12-22 chưa có ⇒ "".</summary>
+        public string PartCode { get; set; } = "";
         public List<string> MergedCodes { get; set; } = new List<string>();
         public bool Deleted { get; set; }
         /// <summary>Đầu nào đã vát Sniped End (builder quyết định khi dựng, phân loại không tính lại được).</summary>
@@ -45,6 +47,8 @@ namespace MCG_3DPanel.Services.Corrections
         public string SourcePath { get; set; } = "";
         /// <summary>SHA-256 cấu trúc block 2D lúc dựng (so với 2D hiện tại để biết 3D cũ). File cũ chưa có ⇒ "".</summary>
         public string SourceFingerprint { get; set; } = "";
+        /// <summary>Report JSON của lần dựng này (tab Result chỉ tới khi có part hỏng / cảnh báo). File cũ chưa có ⇒ "".</summary>
+        public string ReportPath { get; set; } = "";
         public PanelInput Input { get; set; } = new PanelInput();
         public int Position { get; set; }
         public List<PanelMetaSolid> Solids { get; set; } = new List<PanelMetaSolid>();
@@ -67,6 +71,7 @@ namespace MCG_3DPanel.Services.Corrections
                 m.NotBuilt = m.NotBuilt ?? new List<PanelMetaNotBuilt>();
                 m.SourcePath = m.SourcePath ?? "";
                 m.SourceFingerprint = m.SourceFingerprint ?? "";
+                m.ReportPath = m.ReportPath ?? "";
                 m.Warnings.RemoveAll(w => w == null);
                 m.NotBuilt.RemoveAll(p => p == null);
                 return m;
