@@ -181,6 +181,14 @@ thicknesses on the sections.
    - Plates as rectangles on layer 0. Thickness and height come from 3D; deleted members are left out; merged members
      appear once. A member whose height varies (girder end, chamfer tier) is drawn with its main web height (my call).
    - HP/BS as their profile block, plus `thk_sym` per plate.
+   - Top Plate length (engineer, 2026-12-23): from main edge to main edge (the longest straight edge on each side). A flanged
+     girder outside a main edge moves it to the longest edge outside that girder (7D-16C: 14237, not 10522); the control
+     diagonals use the same edges. Every member still listed in the Naming tab is drawn: one outside the main edges (on a plate
+     tab) extends the plate to the nearest real edge outside it, and the status names those members so the engineer can delete
+     their names to shorten the section.
+   - Overall width (2026-12-23): each end goes to the outermost horizontal edge in the half of the plate next to the dimension
+     (plate tabs included). Where the main edge is broken (< 50 % of the plate length) it goes to the main edge plus any step
+     within 30 mm of it (7D-17C 22465.5, 7D-16C 14263).
    - Spacing dimensions on AM_5.
 5. **Lashing-hole plan**: second insert of `_Top Plate` + `_Lashing Hole`, with its AM_4 dimensions, `M.D1`, `M.D2`,
    title.

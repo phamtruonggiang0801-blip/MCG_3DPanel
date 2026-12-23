@@ -7,9 +7,9 @@ namespace MCG_3DPanel.Services.PlanView
     // ⚠️ File THUẦN C# — KHÔNG using Autodesk.* (link sang tests/MCG_3DPanel.Tests).
 
     /// <summary>Mặt cắt điển hình (tờ 7D-17P + chuẩn 7D-17C, so sánh 2026-11-10):
-    /// • tấm giữa 2 cạnh thẳng chính (dây cung dài nhất — kỹ sư); gốc cục bộ = cạnh chính thấp; mọi kích thước chuỗi tick xiên (17C);
-    /// • X-X: gom thanh phương T, tấm 0…t, web treo dưới y = 0, profile chèn tại y = 0; Y-Y (xoay 90°): thanh phương L, tấm −t…0,
-    ///   web dưới −t, profile tại −t;
+    /// • tấm giữa 2 cạnh thẳng chính (<see cref="MainEdges"/>), kéo ra mép thật gần nhất khi thanh còn trong tab Naming nằm ngoài (kỹ sư
+    ///   2026-12-23: không tự bỏ thanh nào); gốc cục bộ = đầu tấm thấp; mọi kích thước chuỗi tick xiên (17C);
+    /// • X-X: gom thanh phương T; Y-Y (xoay 90°): thanh phương L; cả 2: tấm 0…t, web treo dưới y = 0, profile chèn tại y = 0;
     /// • profile HP chèn tại MẶT LƯNG (tâm ∓ t/2), lật (sx = −1) khi bầu ngược trục mặt cắt;
     /// • thk_sym tại mỗi thanh trên đường tấm; kích thước 3 mức: đầu mút (mũi tên xiên), chuỗi bước = nháp Structure, chuỗi girder
     ///   (nháp girder→girder, không có thì tự sinh từ đầu tấm) + chiều cao mặt cắt.</summary>
@@ -33,13 +33,24 @@ namespace MCG_3DPanel.Services.PlanView
             double Gap = sc;   // 1 mm giấy
             var tp = input.TopPlate;
             double t = input.PlateThickness;
-            string dir = isX ? "T" : "L";
             double tx = s.AssyTransform[4], ty = s.AssyTransform[5];
 
-            // Tấm trên mặt cắt = giữa 2 cạnh thẳng chính (dây cung dài nhất — kỹ sư 2026-11-10; tấm chữ nhật = cắt giữa).
+            // Mỗi (tuyến, loại) lấy đoạn THẲNG TRỤC dài nhất (bỏ đoạn xiên — tờ 17C: girder biên T1 chạy dọc cạnh xiên, mặt cắt vẽ đoạn
+            // đứng của nó ở x 267.7, không phải trung điểm đoạn xiên).
+            var lines = StraightLines(input, isX);
+
+            // Tấm trên mặt cắt = giữa 2 cạnh thẳng chính, kéo ra mép thật gần nhất khi có thanh nằm ngoài (thường là thanh trên tai tấm).
+            var edges = MainEdges(input);
+            double mainLo = isX ? edges.Left.At : edges.Bottom.At, mainHi = isX ? edges.Right.At : edges.Top.At, lo = mainLo, hi = mainHi;
             var outline = DraftDimRules.Outline(input);
-            var edges = PlateGeometry.MainEdges(outline, tp);
-            double lo = isX ? edges.Left.At : edges.Bottom.At, hi = isX ? edges.Right.At : edges.Top.At;
+            char axis = isX ? 'X' : 'Y';
+            var outside = lines.Where(m => m.Kind != "Flange" && (At(m, isX) < mainLo - 1 || At(m, isX) > mainHi + 1)).ToList();
+            foreach (var m in outside)
+            {
+                double at = At(m, isX), half = m.Thickness / 2;
+                if (at < mainLo) lo = Math.Min(lo, PlateGeometry.EdgeOutside(outline, tp, axis, true, at - half, longest: false));
+                else hi = Math.Max(hi, PlateGeometry.EdgeOutside(outline, tp, axis, false, at + half, longest: false));
+            }
             double len = hi - lo;
 
             var sec = new PvSection { BlockName = input.Panel + (isX ? "_X-X_MCG" : "_Y-Y_MCG") };
@@ -49,13 +60,9 @@ namespace MCG_3DPanel.Services.PlanView
             // Tờ 7D-17C: CẢ 2 mặt cắt tấm 0…t, thanh treo dưới y = 0, profile tại y = 0 (17P cũ: Y-Y −t…0 — lệch 1 chiều dày khi xoay 90°).
             double plateTop = t, line = 0;     // đường tiếp xúc tấm–thanh (cục bộ y)
             sec.Plates.Add(new PvRect { X0 = 0, Y0 = plateTop - t, X1 = len, Y1 = plateTop });
+            if (hi - lo > mainHi - mainLo + 1) sec.ExtensionNote = ExtensionNote(which, hi - lo - (mainHi - mainLo), outside);
 
-            // Mỗi (tuyến, loại) lấy đoạn THẲNG TRỤC dài nhất (bỏ đoạn xiên — tờ 17C: girder biên T1 chạy dọc cạnh xiên, mặt cắt vẽ đoạn
-            // đứng của nó ở x 267.7, không phải trung điểm đoạn xiên).
-            bool Straight(PvMember m) { double a = Math.Abs(m.X1 - m.X0), b = Math.Abs(m.Y1 - m.Y0); return isX ? a <= 0.02 * (a + b) : b <= 0.02 * (a + b); }
-            var lines = input.Members.Where(m => !m.Deleted && m.Dir == dir && Straight(m))
-                .GroupBy(m => (m.Line, m.Kind)).Select(g => g.OrderByDescending(Len).First()).ToList();
-            double Pos(PvMember m) => (isX ? (m.X0 + m.X1) / 2 : (m.Y0 + m.Y1) / 2) - lo;
+            double Pos(PvMember m) => At(m, isX) - lo;
             double mid = len / 2;
 
             // 2 web cách nhau ≤ 1 mm giấy (đoạn vát lệch 5…40 mm) ⇒ chỉ giữ web dài hơn (tờ 17C: 1 web ở 8382, không vẽ thêm 8422).
@@ -192,6 +199,43 @@ namespace MCG_3DPanel.Services.PlanView
                 sec.ThkSymbols.Add(new PvInsert { Space = PvSpace.Sheet, Block = ThkBlock, X = e2.X, Y = e2.Y, Rotation = rot, Scale = 1, MirrorX = !isX, Layer = "Mechanical-AM_0" });
             }
             return sec;
+        }
+
+        /// <summary>Cạnh chính của tấm cho mặt cắt + đường chéo đo kiểm: cạnh dài nhất mỗi phía, nhưng girder có bản cánh nằm ngoài nó ⇒ cạnh dài
+        /// nhất phía ngoài girder (tờ 16C: cạnh trên gãy bậc, 10522 dài hơn 14237 nhưng girder ở 13768 ⇒ 14237 như tờ tay). Thanh trên tai
+        /// tấm không ảnh hưởng (kỹ sư 2026-12-23).</summary>
+        public static PlateGeometry.Edges MainEdges(PlanViewInput input)
+        {
+            var outline = DraftDimRules.Outline(input);
+            var tp = input.TopPlate;
+            var e = PlateGeometry.MainEdges(outline, tp);
+            (double At, double Len) Side((double At, double Len) edge, bool isX, bool low)
+            {
+                var beyond = StraightLines(input, isX).Where(m => m.Kind == "Flange").Select(m => At(m, isX))
+                    .Where(at => low ? at < edge.At - 1 : at > edge.At + 1).ToList();
+                if (beyond.Count == 0) return edge;
+                return (PlateGeometry.EdgeOutside(outline, tp, isX ? 'X' : 'Y', low, low ? beyond.Min() : beyond.Max(), longest: true), edge.Len);
+            }
+            e.Left = Side(e.Left, true, true); e.Right = Side(e.Right, true, false);
+            e.Bottom = Side(e.Bottom, false, true); e.Top = Side(e.Top, false, false);
+            return e;
+        }
+
+        /// <summary>Đoạn thẳng trục dài nhất của mỗi (tuyến, loại) còn sống, phương vuông góc với mặt cắt (X-X: T, Y-Y: L).</summary>
+        private static List<PvMember> StraightLines(PlanViewInput input, bool isX)
+        {
+            bool Straight(PvMember m) { double a = Math.Abs(m.X1 - m.X0), b = Math.Abs(m.Y1 - m.Y0); return isX ? a <= 0.02 * (a + b) : b <= 0.02 * (a + b); }
+            return input.Members.Where(m => !m.Deleted && m.Dir == (isX ? "T" : "L") && Straight(m))
+                .GroupBy(m => (m.Line, m.Kind)).Select(g => g.OrderByDescending(Len).First()).ToList();
+        }
+
+        /// <summary>Tâm thanh dọc theo mặt cắt (hệ block 2D).</summary>
+        private static double At(PvMember m, bool isX) => isX ? (m.X0 + m.X1) / 2 : (m.Y0 + m.Y1) / 2;
+
+        private static string ExtensionNote(char which, double mm, IEnumerable<PvMember> outside)
+        {
+            var names = outside.GroupBy(m => m.Name).Select(g => g.Count() > 1 ? $"{g.Key} ({g.Count()})" : g.Key);
+            return FormattableString.Invariant($" Section {which}-{which} extended {mm:0} mm to cover {string.Join(", ", names)}. Delete their names in the Naming tab to shorten it.");
         }
 
         /// <summary>Điểm chuỗi cách nhau ≤ 1 mm GIẤY gộp làm 1 (tờ 17C: 2 đoạn web lệch 5 mm do vát sinh kích thước rác 5.0).</summary>

@@ -72,13 +72,11 @@ namespace MCG_3DPanel.Services.PlanView
             return (md1, md1 + PlanViewLayout.MdSpacing * w, top - PlanViewLayout.MdBelowTop * s.Scale);
         }
 
-        /// <summary>2 đường chéo đo kiểm (AM_7) qua 4 góc hình chữ nhật cạnh thẳng chính (tờ 7D-17C) + 2 leader (posb) từ M.D1/M.D2 tới chúng.</summary>
+        /// <summary>2 đường chéo đo kiểm (AM_7) qua 4 góc hình chữ nhật cạnh thẳng chính (<see cref="SectionRules.MainEdges"/>, tờ 7D-17C) + 2 leader (posb) từ M.D1/M.D2 tới chúng.</summary>
         public static (List<PvLine> Lines, List<PvLeader> Leaders) Diagonals(PlanViewInput input, SheetContext s)
         {
             var (ix, iy) = LashingInsertion(input, s);
-            var tp = input.TopPlate;
-            var o = DraftDimRules.Outline(input);
-            var e = PlateGeometry.MainEdges(o, tp);
+            var e = SectionRules.MainEdges(input);
             double xl = e.Left.At, xh = e.Right.At, yl = e.Bottom.At, yh = e.Top.At;
             var d1 = new PvLine { Space = PvSpace.Sheet, X1 = ix + xl, Y1 = iy + yh, X2 = ix + xh, Y2 = iy + yl, Layer = "Mechanical-AM_7" };
             var d2 = new PvLine { Space = PvSpace.Sheet, X1 = ix + xl, Y1 = iy + yl, X2 = ix + xh, Y2 = iy + yh, Layer = "Mechanical-AM_7" };
